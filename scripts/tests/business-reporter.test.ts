@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import BusinessReporter, {
@@ -9,7 +9,7 @@ import BusinessReporter, {
   verifyBusinessTestReceipt,
 } from '../business-reporter.ts'
 
-function fixture(t) {
+function fixture(t: TestContext) {
   const local = fileURLToPath(new URL('../../.local-tests/node-unit/', import.meta.url))
   mkdirSync(local, { recursive: true })
   const root = mkdtempSync(path.join(local, 'business-reporter-'))
@@ -17,7 +17,14 @@ function fixture(t) {
   return root
 }
 
-function runs() {
+type TestRun = {
+  title: string[]
+  status: Parameters<BusinessReporter['onTestEnd']>[1]['status']
+  retry: number
+  scenarios: string[]
+}
+
+function runs(): TestRun[] {
   return [
     {
       title: ['真实业务数据从 shared-control 复制校验并切换到 shared'],
@@ -46,7 +53,7 @@ function runs() {
   ]
 }
 
-function receipt(overrides = {}) {
+function receipt(overrides: Record<string, unknown> = {}) {
   return {
     format_version: 1,
     kind: 'business-browser-tests',
@@ -86,7 +93,7 @@ test('拒绝失败、跳过、重试、重复标题和缺失或重复场景', ()
       /Business/u,
     )
   }
-  for (const mutate of [
+  const mutations: ((value: TestRun[]) => void)[] = [
     (value) => (value[0].status = 'failed'),
     (value) => (value[0].status = 'skipped'),
     (value) => (value[0].retry = 1),
@@ -97,7 +104,8 @@ test('拒绝失败、跳过、重试、重复标题和缺失或重复场景', ()
     (value) => value[0].scenarios.push('shared-migration'),
     (value) => (value[0].scenarios = ['unknown']),
     (value) => value.push({ title: ['extra'], status: 'passed', retry: 0, scenarios: [] }),
-  ]) {
+  ]
+  for (const mutate of mutations) {
     const value = runs()
     mutate(value)
     assert.throws(
@@ -128,7 +136,7 @@ test('reporter 只以全新文件发布通过收据', (t) => {
     )
   }
   assert.equal(reporter.onEnd({ status: 'passed' }), undefined)
-  const value = JSON.parse(readFileSync(output, 'utf8'))
+  const value: { server: unknown } = JSON.parse(readFileSync(output, 'utf8'))
   assert.equal(value.server, 'dev')
   assert.throws(
     () => new BusinessReporter({ output, server: 'dev', runId: 'r24-business-dev' }),

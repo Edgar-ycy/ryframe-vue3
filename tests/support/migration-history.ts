@@ -4,7 +4,7 @@ import type { RealBrowserEnvironment } from '../../scripts/real-browser-environm
 import { bindWorkerTool } from '../../scripts/worker-tool.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { parseXtaskJsonReceipt } from '../../scripts/xtask-receipt.mjs'
+import { parseXtaskJsonReceipt } from '../../scripts/xtask-receipt.ts'
 
 const execute = promisify(execFile)
 type Operation =

@@ -1,14 +1,15 @@
-export function parseXtaskJsonReceipt(stdout) {
+export function parseXtaskJsonReceipt(stdout: string): Record<string, unknown> {
   const lines = stdout
     .split(/\r?\n/u)
     .map((line) => line.trim())
     .filter(Boolean)
-  const values = []
+  const values: unknown[] = []
 
   for (const line of lines) {
     if (!line.startsWith('{') && !line.startsWith('[')) continue
     try {
-      values.push(JSON.parse(line))
+      const value: unknown = JSON.parse(line)
+      values.push(value)
     } catch {
       throw new Error('xtask 输出包含不完整的 JSON 行')
     }
@@ -20,5 +21,5 @@ export function parseXtaskJsonReceipt(stdout) {
   if (typeof receipt !== 'object' || receipt === null || Array.isArray(receipt)) {
     throw new Error('xtask JSON 收据必须是对象')
   }
-  return Object.fromEntries(Object.entries(receipt))
+  return Object.fromEntries<unknown>(Object.entries(receipt))
 }

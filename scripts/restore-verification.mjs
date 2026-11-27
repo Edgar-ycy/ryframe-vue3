@@ -9,7 +9,7 @@ import {
   restoreRuntimeBinding,
   verifyRestoreRuntimeReceipt,
 } from './restore-runtime-receipt.mjs'
-import { parseXtaskJsonReceipt } from './xtask-receipt.mjs'
+import { parseXtaskJsonReceipt } from './xtask-receipt.ts'
 import { invokeWorkerTool } from './worker-tool.mjs'
 
 const verificationFields = [

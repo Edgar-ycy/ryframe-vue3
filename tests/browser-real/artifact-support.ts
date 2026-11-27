@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { parseXtaskJsonReceipt } from '../../scripts/xtask-receipt.mjs'
+import { parseXtaskJsonReceipt } from '../../scripts/xtask-receipt.ts'
 
 const execute = promisify(execFile)
 

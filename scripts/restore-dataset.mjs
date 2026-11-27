@@ -7,7 +7,7 @@ import { restoreProofBindings } from './restore-proof.mjs'
 import { inspectRestoreRuntimeReceipt, restoreRuntimeBinding } from './restore-runtime-receipt.mjs'
 import { evidenceDirectory, evidenceFile, verifiedCheckout } from './restore-verification.mjs'
 import { invokeWorkerTool } from './worker-tool.mjs'
-import { parseXtaskJsonReceipt } from './xtask-receipt.mjs'
+import { parseXtaskJsonReceipt } from './xtask-receipt.ts'
 
 const authorityFields = [
   'format_version',

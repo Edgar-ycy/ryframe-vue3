@@ -8,7 +8,7 @@ import {
 } from './build-receipt-schema.ts'
 import { endpointPort, restoreRuntimeBinding } from './restore-runtime-binding.ts'
 import { isResourceScopeId } from './resource-scope.ts'
-import { isB0Authority } from './restore-b0-adapter.mjs'
+import { isB0Authority } from './restore-b0-adapter.ts'
 
 export { restoreRuntimeBinding }
 

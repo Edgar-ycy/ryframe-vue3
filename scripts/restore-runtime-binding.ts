@@ -6,7 +6,7 @@ import {
   hex as validHex,
   type InventoryFile,
 } from './build-source-inventory.ts'
-import { b0Adapter, b0AdapterEvidence } from './restore-b0-adapter.mjs'
+import { b0Adapter, b0AdapterEvidence } from './restore-b0-adapter.ts'
 
 type DocumentDescriptor = InventoryFile & { bytes: number }
 type ExecutionRoots = { source_backend: string; execution_backend: string; frontend: string }

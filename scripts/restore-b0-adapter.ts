@@ -1,5 +1,35 @@
+import type { InventoryFile } from './build-source-inventory.ts'
+
+type AdapterEvidence = {
+  contract: typeof b0Adapter.contract
+  base_backend_sha: string
+  base_frontend_sha: string
+  reference_adapter_sha: string
+  adapter_tree: string
+  reconstructed_tree: string
+  adapter_paths: string[]
+  patch: InventoryFile & { bytes: number }
+}
+
+type Authority = {
+  backend_adapter_contract: string | null
+  backend_product_sha: string
+  backend_execution_sha: string
+  frontend_sha: string
+}
+
 // 与后端固定适配登记共同绑定原产品、完整执行树及组合补丁。
-export const b0Adapter = Object.freeze({
+export const b0Adapter: Readonly<{
+  contract: 'legacy-stable-readiness-b0-v1'
+  backendProduct: string
+  backendExecution: string
+  frontend: string
+  tree: string
+  patch: string
+  patchBytes: number
+  patchSha256: string
+  paths: readonly string[]
+}> = Object.freeze({
   contract: 'legacy-stable-readiness-b0-v1',
   backendProduct: '815c5eafb09d4b493319d255fb7ab88ddd02c8b6',
   backendExecution: 'c9d88b76a3b768da672855f94fd9233779f8878f',
@@ -50,7 +80,7 @@ export const b0Adapter = Object.freeze({
   ]),
 })
 
-export function b0AdapterEvidence() {
+export function b0AdapterEvidence(): AdapterEvidence {
   return {
     contract: b0Adapter.contract,
     base_backend_sha: b0Adapter.backendProduct,
@@ -63,7 +93,7 @@ export function b0AdapterEvidence() {
   }
 }
 
-export function isB0Authority(authority) {
+export function isB0Authority(authority: Authority): boolean {
   return (
     authority.backend_adapter_contract === b0Adapter.contract &&
     authority.backend_product_sha === b0Adapter.backendProduct &&

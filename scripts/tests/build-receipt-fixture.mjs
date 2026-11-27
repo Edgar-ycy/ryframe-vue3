@@ -1,4 +1,4 @@
-import { b0Adapter, b0AdapterEvidence } from '../restore-b0-adapter.mjs'
+import { b0Adapter, b0AdapterEvidence } from '../restore-b0-adapter.ts'
 import path from 'node:path'
 
 import { canonicalDigest, sha256 } from '../build-source-inventory.ts'

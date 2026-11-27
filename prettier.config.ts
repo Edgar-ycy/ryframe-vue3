@@ -1,4 +1,5 @@
-/** @type {import('prettier').Config} */
+import type { Config } from 'prettier'
+
 export default {
   endOfLine: 'lf',
   printWidth: 100,
@@ -7,4 +8,4 @@ export default {
   tabWidth: 2,
   trailingComma: 'all',
   useTabs: false,
-}
+} satisfies Config

@@ -12,6 +12,9 @@
     "tests/**/*.tsx",
     "tests/**/*.mts",
     "tests/**/*.cts",
+    "eslint.config.ts",
+    "prettier.config.ts",
+    "stylelint.config.ts",
     "playwright.generated.config.ts",
     "vitest.config.ts",
     "vite.config.ts"

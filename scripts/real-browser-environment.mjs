@@ -307,7 +307,7 @@ function localCredentialEndpoint(value) {
 }
 
 export function readBrokerCredentials(endpoint, execute = execFileSync) {
-  const script = fileURLToPath(new URL('./browser-credential-client.mjs', import.meta.url))
+  const script = fileURLToPath(new URL('./browser-credential-client.ts', import.meta.url))
   let output
   try {
     output = execute(process.execPath, [script, localCredentialEndpoint(endpoint)], {

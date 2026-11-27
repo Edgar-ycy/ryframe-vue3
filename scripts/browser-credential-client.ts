@@ -1,9 +1,17 @@
-import http from 'node:http'
+import http, { type ClientRequest, type IncomingMessage, type RequestOptions } from 'node:http'
 import { pathToFileURL } from 'node:url'
 
 const maximum = 4096
 
-function endpoint(value) {
+type Credentials = { password: string }
+type CredentialResponse = Pick<IncomingMessage, 'statusCode' | 'setEncoding' | 'on' | 'destroy'>
+type CredentialRequest = (
+  url: URL,
+  options: RequestOptions,
+  receive: (response: CredentialResponse) => void,
+) => Pick<ClientRequest, 'setTimeout' | 'destroy' | 'on'>
+
+function endpoint(value: string) {
   let url
   try {
     url = new URL(value)
@@ -24,14 +32,29 @@ function endpoint(value) {
   return url
 }
 
-export function requestCredentials(value, request = http.get) {
+function validCredentials(value: unknown): value is Credentials {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.keys(value).join(',') === 'password' &&
+    'password' in value &&
+    typeof value.password === 'string' &&
+    value.password.length > 0
+  )
+}
+
+export function requestCredentials(
+  value: string,
+  request: CredentialRequest = http.get,
+): Promise<Credentials> {
   const url = endpoint(value)
-  return new Promise((resolve, reject) => {
+  return new Promise<Credentials>((resolve, reject) => {
     const call = request(url, { headers: { accept: 'application/json' } }, (response) => {
       let bytes = 0
       let body = ''
       response.setEncoding('utf8')
-      response.on('data', (chunk) => {
+      response.on('data', (chunk: string) => {
         bytes += Buffer.byteLength(chunk)
         if (bytes > maximum) response.destroy(new Error('浏览器凭据响应超过 4 KiB'))
         else body += chunk
@@ -39,21 +62,13 @@ export function requestCredentials(value, request = http.get) {
       response.on('error', reject)
       response.on('end', () => {
         if (response.statusCode !== 200) return reject(new Error('浏览器凭据代理拒绝请求'))
-        let result
+        let result: unknown
         try {
           result = JSON.parse(body)
         } catch {
           return reject(new Error('浏览器凭据代理响应不是 JSON'))
         }
-        if (
-          !result ||
-          typeof result !== 'object' ||
-          Array.isArray(result) ||
-          Object.keys(result).join(',') !== 'password' ||
-          typeof result.password !== 'string' ||
-          !result.password
-        )
-          return reject(new Error('浏览器凭据代理响应无效'))
+        if (!validCredentials(result)) return reject(new Error('浏览器凭据代理响应无效'))
         resolve(result)
       })
     })

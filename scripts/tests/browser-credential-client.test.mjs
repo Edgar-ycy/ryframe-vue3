@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import test from 'node:test'
-import { requestCredentials } from '../browser-credential-client.mjs'
+import { requestCredentials } from '../browser-credential-client.ts'
 
 function transport(status, body) {
   return (_url, options, callback) => {

@@ -1,9 +1,18 @@
-import { existsSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
+import type {
+  FullConfig,
+  FullResult,
+  Reporter,
+  TestCase,
+  TestResult,
+} from '@playwright/test/reporter'
 import { buildRestoreEvidence, restoreProofBindings } from './restore-proof.mjs'
 import { sha256 } from './build-source-inventory.ts'
-import { verifyRestoreDatasetAuthority } from './restore-dataset.mjs'
+import {
+  verifyRestoreDatasetAuthority,
+  type RestoreDatasetAuthorityRecord,
+} from './restore-dataset.mjs'
 import { restoreRuntimeBinding } from './restore-runtime-receipt.mjs'
 import {
   evidenceDirectory,
@@ -12,49 +21,32 @@ import {
   verifyRuntime,
 } from './restore-verification.mjs'
 import { bindWorkerTool } from './worker-tool.mjs'
+import type { RealBrowserEnvironment } from './real-browser-environment.mjs'
+import type { realTestSelection, RestoreEvidenceDescriptor } from './restore-scenarios.mjs'
+import { proofPaths, publishProof } from './restore-reporter-publication.ts'
 
-function proofPaths(restoreId) {
-  const root = evidenceDirectory(path.resolve('.local-tests/playwright-real'), '恢复证明输出目录')
-  const prefix = path.join(root, `restore-${restoreId}`)
-  return {
-    proof: `${prefix}.json`,
-    runtime: `${prefix}-runtime.json`,
-    tests: `${prefix}-tests.json`,
-  }
+type RestoreReporterOptions = {
+  verify?: typeof verifyRuntime
+  checkout?: typeof verifiedCheckout
+  datasetAuthority?: typeof verifyRestoreDatasetAuthority
+  bindTool?: typeof bindWorkerTool
+  expectedRestore?: ReturnType<typeof realTestSelection>['reporter']
+  browserBinding?: Pick<RealBrowserEnvironment, 'scopeId' | 'workerTool' | 'restore'>
 }
 
-function proofFiles(paths, proof, runtimeBytes, testsBytes) {
-  return [
-    { path: paths.runtime, bytes: runtimeBytes },
-    { path: paths.tests, bytes: testsBytes },
-    { path: paths.proof, bytes: Buffer.from(JSON.stringify(proof, null, 2) + '\n') },
-  ]
-}
-
-function publishProof(files) {
-  if (files.some((file) => existsSync(file.path)))
-    throw new Error('恢复证明输出必须使用全新的演练 ID')
-  const created = []
-  try {
-    for (const file of files) {
-      writeFileSync(file.path, file.bytes, { flag: 'wx' })
-      created.push(file.path)
-    }
-  } catch (error) {
-    for (const file of created.reverse()) unlinkSync(file)
-    throw error
-  }
-}
-
-function samePath(left, right) {
-  const normalize = (value) => {
+function samePath(left: string, right: string) {
+  const normalize = (value: string) => {
     const resolved = path.normalize(path.resolve(value))
     return process.platform === 'win32' ? resolved.toLowerCase() : resolved
   }
   return normalize(left) === normalize(right)
 }
 
-function boundEvidence(configured, expected, label) {
+function boundEvidence(
+  configured: string,
+  expected: RestoreEvidenceDescriptor | undefined,
+  label: string,
+) {
   if (
     !expected ||
     typeof expected !== 'object' ||
@@ -67,8 +59,33 @@ function boundEvidence(configured, expected, label) {
   return evidence
 }
 
-export default class RestoreReporter {
-  runs = []
+export default class RestoreReporter implements Pick<Reporter, 'onBegin' | 'onTestEnd'> {
+  runs: Parameters<typeof buildRestoreEvidence>[0]['runs'][number][] = []
+  declare verify: typeof verifyRuntime
+  declare checkout: typeof verifiedCheckout
+  declare datasetAuthority: typeof verifyRestoreDatasetAuthority
+  declare bindTool: typeof bindWorkerTool
+  declare expectedRestore: RestoreReporterOptions['expectedRestore']
+  declare browserBinding: RestoreReporterOptions['browserBinding']
+  declare started: number
+  declare bindings?: ReturnType<typeof restoreProofBindings>['bindings']
+  declare bindingsBytes: Buffer
+  declare bindingDigest: string
+  declare targetPlanBytes: Buffer
+  declare targetPlanDigest: string
+  declare sourceGeneration: RestoreDatasetAuthorityRecord['source_generation']
+  declare datasetLineage: RestoreDatasetAuthorityRecord['dataset_lineage']
+  declare datasetAuthorityRecord: Readonly<RestoreDatasetAuthorityRecord>
+  declare datasetInputs: Omit<Parameters<typeof verifyRestoreDatasetAuthority>[0], 'tool'>
+  declare verification: Omit<Parameters<typeof verifyRuntime>[0], 'tool'>
+  declare runnerRoot: string
+  declare runnerSha: string
+  declare coordinatorRoot: string
+  declare coordinatorSha: string
+  declare verifierRoot: string
+  declare verifierSha: string
+  declare restoreId: string
+  declare runtimeDigest?: string
 
   constructor({
     verify = verifyRuntime,
@@ -77,7 +94,7 @@ export default class RestoreReporter {
     bindTool = bindWorkerTool,
     expectedRestore,
     browserBinding,
-  } = {}) {
+  }: RestoreReporterOptions = {}) {
     this.verify = verify
     this.checkout = checkout
     this.datasetAuthority = datasetAuthority
@@ -86,7 +103,7 @@ export default class RestoreReporter {
     this.browserBinding = browserBinding
   }
 
-  onBegin(config) {
+  onBegin(config: Pick<FullConfig, 'projects'>) {
     this.started = Date.now()
     const expected = this.expectedRestore
     const browser = this.browserBinding
@@ -119,9 +136,9 @@ export default class RestoreReporter {
     if (configuredVerifierSha !== expected.verifierSha || verifierRoot !== expected.verifierRoot)
       throw new Error('恢复证明核验源码与配置预检结果不一致')
     const urls = new Set(config.projects.map((project) => project.use.baseURL))
-    if (urls.size !== 1 || typeof [...urls][0] !== 'string' || ![...urls][0])
+    const [baseURL] = urls
+    if (urls.size !== 1 || typeof baseURL !== 'string' || !baseURL)
       throw new Error('恢复验收必须绑定运行产物收据与唯一浏览器地址')
-    const baseURL = [...urls][0]
     const runtimeBinding = restoreRuntimeBinding({
       record,
       manifest,
@@ -185,7 +202,10 @@ export default class RestoreReporter {
       throw new Error('运行产物核验摘要与实际收据不一致')
   }
 
-  onTestEnd(test, result) {
+  onTestEnd(
+    test: Pick<TestCase, 'titlePath' | 'annotations'>,
+    result: Pick<TestResult, 'status' | 'retry'>,
+  ) {
     if (!this.bindings) return
     this.runs.push({
       title: test.titlePath(),
@@ -197,13 +217,13 @@ export default class RestoreReporter {
     })
   }
 
-  onEnd(result) {
+  onEnd(result: Pick<FullResult, 'status'>): { status: 'failed' } | undefined {
     if (!this.bindings) return
     try {
       this.checkout(this.runnerRoot, this.runnerSha, '恢复测试 runner 源码')
       this.checkout(this.coordinatorRoot, this.coordinatorSha, '恢复证明协调后端')
       this.checkout(this.verifierRoot, this.verifierSha, '恢复证明核验源码')
-      const tool = this.bindTool(this.browserBinding.workerTool)
+      const tool = this.bindTool(this.browserBinding!.workerTool)
       if (evidenceDirectory(tool.root, '恢复核验工具来源') !== this.verifierRoot)
         throw new Error('恢复核验源码目录与 Worker 工具来源根不同')
       const digest = this.verify({ ...this.verification, tool })
@@ -249,7 +269,7 @@ export default class RestoreReporter {
         runs: this.runs,
         status: result.status,
       })
-      publishProof(proofFiles(outputs, evidence.proof, runtime.bytes, evidence.testsBytes))
+      publishProof(outputs, evidence.proof, runtime.bytes, evidence.testsBytes)
     } catch (error) {
       console.error(error instanceof Error ? error.message : '恢复证明生成失败')
       return { status: 'failed' }

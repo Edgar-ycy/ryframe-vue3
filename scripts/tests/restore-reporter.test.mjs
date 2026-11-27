@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { sha256 } from '../build-source-inventory.ts'
 import { requiredScenarios } from '../restore-proof.mjs'
-import RestoreReporter from '../restore-reporter.mjs'
+import RestoreReporter from '../restore-reporter.ts'
 import { restoreRuntimeFixture } from './build-receipt-fixture.mjs'
 import { restoreLineageFixture } from './restore-lineage-fixture.mjs'
 

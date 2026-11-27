@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import BusinessReporter, {
   requiredBusinessScenarios,
   verifyBusinessTestReceipt,
-} from '../business-reporter.mjs'
+} from '../business-reporter.ts'
 
 function fixture(t) {
   const local = fileURLToPath(new URL('../../.local-tests/node-unit/', import.meta.url))

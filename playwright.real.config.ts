@@ -29,12 +29,12 @@ const reporters: ReporterDescription[] = [
 ]
 if (restore.reporter)
   reporters.push([
-    './scripts/restore-reporter.mjs',
+    './scripts/restore-reporter.ts',
     { expectedRestore: restore.reporter, browserBinding: environment },
   ])
 if (fixture === 'business')
   reporters.push([
-    './scripts/business-reporter.mjs',
+    './scripts/business-reporter.ts',
     {
       output: `${resultsDirectory}/business-tests.json`,
       server: serverMode,

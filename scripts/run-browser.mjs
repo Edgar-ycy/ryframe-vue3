@@ -2,7 +2,7 @@ import { toolProcessEnvironment } from './tool-inputs.mjs'
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { createBrowserControl } from './browser-control.mjs'
+import { createBrowserControl } from './browser-control.ts'
 import { requireUnusedRealBrowserArtifacts } from './real-browser-artifacts.mjs'
 import {
   loadRealBrowserEnvironment,

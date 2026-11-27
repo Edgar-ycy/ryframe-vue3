@@ -2,7 +2,7 @@ import { isAbsolute, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { loadToolInputs, toolObject } from './tool-inputs.mjs'
-import { readBrowserControl } from './browser-control.mjs'
+import { readBrowserControl } from './browser-control.ts'
 import { isResourceScopeId } from './resource-scope.mjs'
 
 function required(environment, name) {

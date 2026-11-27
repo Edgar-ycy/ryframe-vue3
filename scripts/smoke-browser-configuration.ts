@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { loadToolInputs, toolObject } from './tool-inputs.mjs'
-import { readBrowserControl } from './browser-control.mjs'
+import { readBrowserControl } from './browser-control.ts'
 import { browserChannel } from './real-browser-environment.mjs'
 
 export function loadSmokeBrowserConfiguration(root: string = process.cwd()) {

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { checkApplicationPath } from './application-config-paths.mjs'
-import { readBrowserControl } from './browser-control.mjs'
+import { readBrowserControl } from './browser-control.ts'
 
 export function realBrowserArtifactDirectories(root, { fixture, serverMode, runId }) {
   const artifactId = runId ?? readBrowserControl(root)?.attempt ?? randomUUID()

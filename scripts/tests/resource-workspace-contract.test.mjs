@@ -5,7 +5,7 @@ import { readFile, readdir } from 'node:fs/promises'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { maxInputBytes } from '../resource-render/protocol.mjs'
+import { maxInputBytes } from '../resource-render/protocol.ts'
 import { prepareOrderFrontendContract } from './helpers/resource-workspace-contract.mjs'
 import {
   componentMarker,

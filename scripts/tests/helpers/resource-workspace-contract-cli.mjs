@@ -1,5 +1,5 @@
 import { parseJson } from '../../resource-render/json.ts'
-import { readRequest } from '../../resource-render/protocol.mjs'
+import { readRequest } from '../../resource-render/protocol.ts'
 import { prepareOrderFrontendContract } from './resource-workspace-contract.mjs'
 
 function validateRequest(source) {

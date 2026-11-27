@@ -8,7 +8,7 @@ import test from 'node:test'
 
 import { renderResourceAssets } from '../resource-render/index.mjs'
 import { parseJson } from '../resource-render/json.ts'
-import { maxInputBytes, readRequest, renderRequest } from '../resource-render/protocol.mjs'
+import { maxInputBytes, readRequest, renderRequest } from '../resource-render/protocol.ts'
 
 const resource = JSON.parse(
   await readFile(new URL('./fixtures/resource-render/post.json', import.meta.url), 'utf8'),

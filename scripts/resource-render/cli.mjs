@@ -1,4 +1,4 @@
-import { readRequest, renderRequest } from './protocol.mjs'
+import { readRequest, renderRequest } from './protocol.ts'
 
 try {
   if (process.argv.length !== 2) throw new Error('内部资源渲染器不接受参数；请求通过标准输入传递')

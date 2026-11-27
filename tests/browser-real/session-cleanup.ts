@@ -1,5 +1,5 @@
 import { expect, type Page, type Request, type Response } from '@playwright/test'
-import type { SessionResource } from '../../scripts/browser-session-resources.mjs'
+import type { SessionResource } from '../../scripts/browser-session-resources.ts'
 import { act } from './support'
 import { openIdentityPage } from './session-identities'
 import { observeSession } from './session-observation'

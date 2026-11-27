@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createRequestBudget } from '../browser-request-budget.mjs'
+import { createRequestBudget } from '../browser-request-budget.ts'
 
 function fixture(capacity = 4) {
   let current = 0

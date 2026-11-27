@@ -1,16 +1,62 @@
 import { isResourceScopeId } from './resource-scope.mjs'
 
-const validId = (value) =>
+export type SessionResource = { kind: 'user' | 'role'; name: string; id: string }
+
+type SessionResourceEntry = Omit<SessionResource, 'id'> & {
+  id?: string
+  phase:
+    | 'creating'
+    | 'create-rejected'
+    | 'needs-reconciliation'
+    | 'created'
+    | 'cleanup-blocked'
+    | 'deleting'
+    | 'deleted'
+    | 'cleanup-failed'
+  http_status?: number
+  delete_status?: number
+}
+
+export type SessionResourceReceipt = {
+  format_version: 1
+  scope_id: string
+  test_id: string
+  tenant_id: string
+  status: 'active' | 'needs-reconciliation' | 'cleanup-failed' | 'cleaned'
+  resources: SessionResourceEntry[]
+}
+
+export type SessionResources = {
+  snapshot(): SessionResourceReceipt
+  create<T extends { status: number; id?: unknown }>(
+    kind: SessionResource['kind'],
+    name: string,
+    run: () => Promise<T>,
+  ): Promise<T>
+  cleanup(remove: (resource: SessionResource) => Promise<{ status: number }>): Promise<void>
+}
+
+const validId = (value: unknown): value is string =>
   typeof value === 'string' &&
   /^[1-9][0-9]{0,18}$/u.test(value) &&
   BigInt(value) <= 9223372036854775807n
 
 /** 只接受本次真实创建响应中的 ID；未知提交不查名称、不接管、不重放。 */
-export async function createSessionResources({ scopeId, testId, tenantId, save }) {
+export async function createSessionResources({
+  scopeId,
+  testId,
+  tenantId,
+  save,
+}: {
+  scopeId: string | undefined
+  testId: string
+  tenantId: string
+  save: (receipt: SessionResourceReceipt) => Promise<void>
+}): Promise<SessionResources> {
   if (!isResourceScopeId(scopeId) || !testId || !tenantId) {
     throw new Error('会话身份收据必须绑定明确 scope、测试和租户')
   }
-  const receipt = {
+  const receipt: SessionResourceReceipt = {
     format_version: 1,
     scope_id: scopeId,
     test_id: testId,
@@ -18,7 +64,7 @@ export async function createSessionResources({ scopeId, testId, tenantId, save }
     status: 'active',
     resources: [],
   }
-  const pending = new Set()
+  const pending = new Set<Promise<unknown>>()
   let closing = false
   const persist = () => save(structuredClone(receipt))
   await persist()
@@ -33,7 +79,7 @@ export async function createSessionResources({ scopeId, testId, tenantId, save }
       ) {
         throw new Error('身份创建阶段或资源登记重复')
       }
-      const entry = { kind, name, phase: 'creating' }
+      const entry: SessionResourceEntry = { kind, name, phase: 'creating' }
       receipt.resources.push(entry)
       const operation = (async () => {
         try {
@@ -76,7 +122,7 @@ export async function createSessionResources({ scopeId, testId, tenantId, save }
       if (closing) throw new Error('身份清理不能重复执行')
       closing = true
       await Promise.allSettled([...pending])
-      const failures = []
+      const failures: unknown[] = []
       for (const kind of ['user', 'role']) {
         const blocked =
           kind === 'role' &&
@@ -84,7 +130,8 @@ export async function createSessionResources({ scopeId, testId, tenantId, save }
             (item) => item.kind === 'user' && !['deleted', 'create-rejected'].includes(item.phase),
           )
         for (const entry of receipt.resources.filter(
-          (item) => item.kind === kind && item.phase === 'created',
+          (item): item is SessionResourceEntry & SessionResource =>
+            item.kind === kind && item.phase === 'created',
         )) {
           if (blocked) {
             entry.phase = 'cleanup-blocked'

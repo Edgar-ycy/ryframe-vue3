@@ -6,7 +6,7 @@ import { test as base } from './fixture'
 import {
   createSessionResources,
   type SessionResources,
-} from '../../scripts/browser-session-resources.mjs'
+} from '../../scripts/browser-session-resources.ts'
 import { credentials } from './support'
 import { observeRequestBudget } from './request-budget'
 import { prepareActors } from './session-race-support'

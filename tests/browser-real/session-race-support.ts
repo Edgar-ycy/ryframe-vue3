@@ -3,7 +3,7 @@ import { expect, type BrowserContext, type Page } from '@playwright/test'
 import { act, credentials, isolatedName, login, submitLogin } from './support'
 import { createOrdinaryUser, createWriterRole, logout } from './session-identities'
 import { observeSession } from './session-observation'
-import type { SessionResources } from '../../scripts/browser-session-resources.mjs'
+import type { SessionResources } from '../../scripts/browser-session-resources.ts'
 
 export async function prepareActors(
   admin: Page,

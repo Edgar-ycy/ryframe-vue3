@@ -13,7 +13,7 @@ import {
   waitForApiResponse,
 } from './support'
 import { observeSession } from './session-observation'
-import type { SessionResources } from '../../scripts/browser-session-resources.mjs'
+import type { SessionResources } from '../../scripts/browser-session-resources.ts'
 import { createOwnedIdentity } from './session-resources'
 import { changeInitialPassword } from './password-lifecycle-support'
 import type { observeRequestBudget } from './request-budget'

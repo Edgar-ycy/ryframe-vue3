@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createSessionResources } from '../browser-session-resources.mjs'
+import { createSessionResources } from '../browser-session-resources.ts'
 
 async function fixture() {
   const receipts = []

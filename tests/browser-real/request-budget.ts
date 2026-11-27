@@ -1,6 +1,6 @@
 import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
 import type { Page } from '@playwright/test'
-import { createRequestBudget } from '../../scripts/browser-request-budget.mjs'
+import { createRequestBudget } from '../../scripts/browser-request-budget.ts'
 
 export function observeRequestBudget(page: Page) {
   const capacity = Number(loadRealBrowserEnvironment().requestCapacity)

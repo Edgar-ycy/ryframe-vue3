@@ -1,5 +1,15 @@
 /** 测试客户端采用滑动窗口预留预算，保守满足服务端的固定窗口限流。 */
-export function createRequestBudget({ capacity, windowMs, now = Date.now, sleep }) {
+export function createRequestBudget({
+  capacity,
+  windowMs,
+  now = Date.now,
+  sleep,
+}: {
+  capacity: number
+  windowMs: number
+  now?: () => number
+  sleep: (milliseconds: number) => Promise<void>
+}) {
   if (
     !Number.isSafeInteger(capacity) ||
     capacity < 1 ||
@@ -8,7 +18,7 @@ export function createRequestBudget({ capacity, windowMs, now = Date.now, sleep 
   ) {
     throw new Error('真实浏览器请求预算必须使用当前有效限流配置')
   }
-  let timestamps = []
+  let timestamps: number[] = []
   const remaining = () => {
     const cutoff = now() - windowMs - 250
     timestamps = timestamps.filter((time) => time > cutoff)
@@ -19,7 +29,7 @@ export function createRequestBudget({ capacity, windowMs, now = Date.now, sleep 
       remaining()
       timestamps.push(now())
     },
-    async waitForAvailable(required) {
+    async waitForAvailable(required: number) {
       if (!Number.isSafeInteger(required) || required < 1 || required > capacity) {
         throw new Error('阶段预留请求数必须处于当前限流容量内')
       }

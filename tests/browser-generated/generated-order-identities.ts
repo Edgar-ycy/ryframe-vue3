@@ -1,5 +1,5 @@
 import { expect, type BrowserContext, type Page, type Request } from '@playwright/test'
-import type { SessionResources } from '../../scripts/browser-session-resources.mjs'
+import type { SessionResources } from '../../scripts/browser-session-resources.ts'
 import { act, credentials, login } from '../browser-real/support'
 import {
   createOrdinaryUser,

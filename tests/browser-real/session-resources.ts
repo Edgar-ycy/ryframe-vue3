@@ -1,5 +1,5 @@
 import type { Page, Response } from '@playwright/test'
-import type { SessionResources } from '../../scripts/browser-session-resources.mjs'
+import type { SessionResources } from '../../scripts/browser-session-resources.ts'
 
 export async function createOwnedIdentity(
   page: Page,

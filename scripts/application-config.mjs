@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { normalizeApiOrigin } from '../src/shared/config/apiEndpoint.ts'
-import { parseApplicationToml } from './application-config-toml.mjs'
+import { parseApplicationToml } from './application-config-toml.ts'
 import { applicationDirectory, checkApplicationPath } from './application-config-paths.mjs'
 
 const environments = ['dev', 'test', 'prod']

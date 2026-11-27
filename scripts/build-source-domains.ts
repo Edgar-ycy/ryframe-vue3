@@ -28,6 +28,7 @@ function frontendProduct(relative: string): boolean {
       'scripts/application-config-files.mjs',
       'scripts/application-config-paths.mjs',
       'scripts/application-config-toml.mjs',
+      'scripts/application-config-toml.ts',
       'scripts/frontend-tool-config.mjs',
       'scripts/build-identity.mjs',
       'scripts/resource-render/json.mjs',

@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { realBrowserArtifactDirectories } from './scripts/real-browser-artifacts.ts'
 import { loadRealBrowserEnvironment } from './scripts/real-browser-environment.mjs'
-import { verifyBuildReceipt } from './scripts/restore-build.mjs'
+import { verifyBuildReceipt } from './scripts/restore-build.ts'
 import { realTestSelection } from './scripts/restore-scenarios.mjs'
 import { bindWorkerTool } from './scripts/worker-tool.mjs'
 

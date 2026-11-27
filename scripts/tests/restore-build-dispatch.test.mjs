@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { fixture, buildEnvironment } from './restore-build-fixture.mjs'
-import { buildExternalReceipt, receiptPath } from '../restore-build.mjs'
+import { buildExternalReceipt, receiptPath } from '../restore-build.ts'
 
 // 独立目标入口用于检查派生进程路径；真实 Vite 打包由 application-vite-isolation 场景覆盖。
 const targetEntry = String.raw`

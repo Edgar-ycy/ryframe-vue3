@@ -12,7 +12,7 @@ import {
   receiptPath,
   verifyBuildReceipt,
   writeBuildReceipt,
-} from '../restore-build.mjs'
+} from '../restore-build.ts'
 
 test('v3 收据拒绝旧 v2、未知字段和配置、工具、身份的漂移', (t) => {
   const root = fixture(t)

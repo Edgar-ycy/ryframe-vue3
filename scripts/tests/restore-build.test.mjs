@@ -15,7 +15,7 @@ import {
   receiptPath,
   verifyBuildReceipt,
   writeBuildReceipt,
-} from '../restore-build.mjs'
+} from '../restore-build.ts'
 
 test('生产构建收据绑定三域、工具链和完整 dist，非干净候选不能伪装', (t) => {
   const root = fixture(t)

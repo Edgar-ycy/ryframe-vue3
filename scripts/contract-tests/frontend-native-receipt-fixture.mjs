@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { buildSourceSnapshot } from '../build-source.mjs'
 import { captureSourceInventory, sha256 } from '../build-source-inventory.ts'
 import { sourceDomains } from '../build-source-domains.ts'
-import { receiptPath, writeBuildReceipt } from '../restore-build.mjs'
+import { receiptPath, writeBuildReceipt } from '../restore-build.ts'
 
 const frontend = fileURLToPath(new URL('../../', import.meta.url))
 const application =

@@ -5,7 +5,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { toolProcessEnvironment } from './tool-inputs.ts'
 
-const sizeCheck = fileURLToPath(new URL('./devex-source-size.mjs', import.meta.url))
+const sizeCheck = fileURLToPath(new URL('./devex-source-size.ts', import.meta.url))
 const takesValue = new Set(['--root', '--arm', '--cache-root', '--pnpm-cache-dir'])
 
 export function parseDevexFastArguments(argv) {

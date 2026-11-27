@@ -6,7 +6,7 @@ import process from 'node:process'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const cli = fileURLToPath(new URL('../devex-source-size.mjs', import.meta.url))
+const cli = fileURLToPath(new URL('../devex-source-size.ts', import.meta.url))
 const repository = path.resolve(import.meta.dirname, '../..')
 const ownership = 'src/api/generated/ownership.json'
 const legacyGenerator = 'scripts/generate-api-artifacts.mjs'

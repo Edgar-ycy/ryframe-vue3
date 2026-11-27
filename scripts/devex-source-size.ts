@@ -12,20 +12,14 @@ import path from 'node:path'
 import process from 'node:process'
 import { TextDecoder } from 'node:util'
 
-const ownershipPath = 'src/api/generated/ownership.json'
-const ownershipGenerators = [
-  'scripts/generate-api-artifacts.mjs',
-  'scripts/generate-api-artifacts.ts',
-]
-const sharedOpenapi = new Set([
-  'src/shared/config/apiPrefix.generated.json',
-  'src/shared/markdown/noticePolicy.generated.json',
-  'src/shared/security/passwordPolicy.generated.json',
-])
-const declarationPlugins = new Map([
-  ['src/auto-imports.d.ts', ['AutoImport', 'unplugin-auto-import']],
-  ['src/components.d.ts', ['Components', 'unplugin-vue-components']],
-])
+import {
+  generatedResource,
+  ownershipPath,
+  typescript,
+  validateOpenapiOwnership,
+  viteDeclarations,
+} from './devex-source-ownership.ts'
+
 const oldScanExcluded = new Set([
   '.git',
   '.github',
@@ -35,7 +29,10 @@ const oldScanExcluded = new Set([
   'node_modules',
   'openapi',
 ])
-const typescript = /\.(?:tsx?|mts|cts)$/i
+const groupNames = ['vue', 'typescript', 'scss', 'mjs', 'markdown'] as const
+type Group = (typeof groupNames)[number]
+type Summary = { files: number; max_lines: number; max_paths: string[] }
+
 const newline = /\r\n|\r|\n/u
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 const gitEnvironment = { ...process.env }
@@ -43,7 +40,7 @@ for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE
   delete gitEnvironment[key]
 }
 
-function git(root, ...args) {
+function git(root: string, ...args: string[]): Buffer {
   return execFileSync('git', ['--no-optional-locks', '-C', root, ...args], {
     env: gitEnvironment,
     windowsHide: true,
@@ -51,15 +48,15 @@ function git(root, ...args) {
   })
 }
 
-function samePath(left, right) {
+function samePath(left: string, right: string): boolean {
   return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right
 }
 
-function safePart(part) {
+function safePart(part: string): boolean {
   return Boolean(part) && part !== '.' && part !== '..' && !/[\\:\p{Cc}]/u.test(part)
 }
 
-function inspect(file, directory, label) {
+function inspect(file: string, directory: boolean, label: string) {
   const stat = lstatSync(file, { bigint: true })
   if (
     stat.isSymbolicLink() ||
@@ -71,9 +68,9 @@ function inspect(file, directory, label) {
   return stat
 }
 
-function gitRoot(raw) {
+function gitRoot(raw: string | undefined): string {
   if (!raw || !path.isAbsolute(raw) || /[\p{Cc}]/u.test(raw)) {
-    throw new Error('用法：node scripts/devex-source-size.mjs --root <绝对前端 Git 根>')
+    throw new Error('用法：node scripts/devex-source-size.ts --root <绝对前端 Git 根>')
   }
   const { root: anchor } = path.parse(raw)
   const parts = raw
@@ -92,10 +89,10 @@ function gitRoot(raw) {
   return current
 }
 
-function trackedPaths(root) {
+function trackedPaths(root: string): Set<string> {
   const records = utf8.decode(git(root, 'ls-files', '--stage', '-z')).split('\0')
   if (records.pop() !== '') throw new Error('Git 源码清单缺少结束标记')
-  const keys = new Set()
+  const keys = new Set<string>()
   return new Set(
     records.map((record) => {
       const match = /^(100644|100755) [0-9a-f]+ 0\t(.+)$/u.exec(record)
@@ -113,14 +110,14 @@ function trackedPaths(root) {
   )
 }
 
-function readSource(root, relative) {
+function readSource(root: string, relative: string): string {
   const parts = relative.split('/')
   let current = root
   for (const part of parts.slice(0, -1)) {
     current = path.join(current, part)
     inspect(current, true, relative)
   }
-  const file = path.join(current, parts.at(-1))
+  const file = path.join(current, parts.at(-1)!)
   const before = inspect(file, false, relative)
   const descriptor = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
   try {
@@ -134,72 +131,15 @@ function readSource(root, relative) {
   }
 }
 
-function openapiOwnership(root, tracked) {
+function openapiOwnership(root: string, tracked: ReadonlySet<string>): Set<string> {
   if (!tracked.has(ownershipPath)) throw new Error(`缺少 Git 管理的 OpenAPI 归属：${ownershipPath}`)
-  const value = JSON.parse(readSource(root, ownershipPath))
-  const generators = ownershipGenerators.filter((file) => tracked.has(file))
-  if (
-    !value ||
-    Object.keys(value).sort().join() !== 'files,generator,version' ||
-    value.version !== 1 ||
-    generators.length !== 1 ||
-    value.generator !== generators[0] ||
-    !Array.isArray(value.files) ||
-    !value.files.includes(ownershipPath) ||
-    new Set(value.files).size !== value.files.length ||
-    !value.files.every(
-      (file) =>
-        typeof file === 'string' &&
-        tracked.has(file) &&
-        ((file.startsWith('src/api/generated/') && typescript.test(file)) ||
-          file === ownershipPath ||
-          sharedOpenapi.has(file)),
-    )
-  ) {
-    throw new Error(`OpenAPI 归属清单无效：${ownershipPath}`)
-  }
-  readSource(root, generators[0])
-  return new Set(value.files)
+  const value: unknown = JSON.parse(readSource(root, ownershipPath))
+  const { generator, files } = validateOpenapiOwnership(value, tracked)
+  readSource(root, generator)
+  return new Set(files)
 }
 
-function viteDeclarations(config) {
-  const text = config.replace(/\r\n|\r/gu, '\n')
-  const lines = new Set(text.split('\n'))
-  const blocks = [...text.matchAll(/^([ ]+)(AutoImport|Components)\(\{\n([\s\S]*?)^\1\}\),?$/gmu)]
-  return new Map(
-    [...declarationPlugins].filter(([file, [plugin, module]]) => {
-      const imported = `import ${plugin} from '${module}/vite'`
-      return (
-        lines.has(imported) &&
-        blocks.some(
-          ([, , name, fields]) =>
-            name === plugin && fields.split('\n').some((line) => line.trim() === `dts: '${file}',`),
-        )
-      )
-    }),
-  )
-}
-
-function generatedResource(file, [header, nameLine, sourceLine]) {
-  if (file === 'src/generated/resources/index.ts') {
-    return /^\/\/ @generated by RyFrame \S+$/u.test(header)
-  }
-  const resource =
-    /^src\/generated\/resources\/(post|notice)\/(api\.ts|fields\.ts|index\.ts|page\.vue|registration\.ts)$/u.exec(
-      file,
-    )
-  if (!resource) return false
-  const [, name, leaf] = resource
-  const source = `catalog/resources/${name}.toml`
-  return leaf === 'page.vue'
-    ? /^<!-- @generated by RyFrame \S+ /u.test(header) &&
-        header.endsWith(` | resource: ${name} | source: ${source} -->`)
-    : /^\/\/ @generated by RyFrame \S+$/u.test(header) &&
-        nameLine === `// resource: ${name}` &&
-        sourceLine === `// source: ${source}`
-}
-
-function groupFor(file) {
+function groupFor(file: string): Group | undefined {
   if (typescript.test(file)) return 'typescript'
   const extension = path.posix.extname(file).toLowerCase()
   if (extension === '.vue') return 'vue'
@@ -215,7 +155,7 @@ function groupFor(file) {
   if (extension === '.md') return 'markdown'
 }
 
-function updateSummary(summary, file, lines) {
+function updateSummary(summary: Summary, file: string, lines: number): void {
   summary.files += 1
   if (lines > summary.max_lines) {
     summary.max_lines = lines
@@ -224,26 +164,23 @@ function updateSummary(summary, file, lines) {
   if (lines === summary.max_lines) summary.max_paths.push(file)
 }
 
-function scan(root) {
+function scan(root: string) {
   const tracked = trackedPaths(root)
   const openapi = openapiOwnership(root, tracked)
   const vite = viteDeclarations(
     tracked.has('vite.config.ts') ? readSource(root, 'vite.config.ts') : '',
   )
-  const limits = { vue: 600, typescript: 300, scss: 300 }
+  const limits: Partial<Record<Group, number>> = { vue: 600, typescript: 300, scss: 300 }
   const groups = Object.fromEntries(
-    ['vue', 'typescript', 'scss', 'mjs', 'markdown'].map((group) => [
-      group,
-      { files: 0, max_lines: 0, max_paths: [] },
-    ]),
-  )
+    groupNames.map((group): [Group, Summary] => [group, { files: 0, max_lines: 0, max_paths: [] }]),
+  ) as Record<Group, Summary> & Record<string, Summary>
   const excluded = {
     openapi_typescript: 0,
     vite_typescript: 0,
     resource_typescript: 0,
     resource_vue: 0,
   }
-  const violations = []
+  const violations: { path: string; lines: number; limit: number }[] = []
   for (const file of tracked) {
     const group = groupFor(file)
     if (!group) continue
@@ -258,7 +195,7 @@ function scan(root) {
       excluded.openapi_typescript += 1
     } else if (
       vite.has(file) &&
-      lines.slice(0, 10).includes(`// Generated by ${vite.get(file)[1]}`)
+      lines.slice(0, 10).includes(`// Generated by ${vite.get(file)![1]}`)
     ) {
       excluded.vite_typescript += 1
     } else if (generatedResource(file, lines)) {
@@ -277,11 +214,11 @@ function scan(root) {
 try {
   const [, , option, raw, ...extra] = process.argv
   if (option !== '--root' || extra.length)
-    throw new Error('用法：node scripts/devex-source-size.mjs --root <绝对前端 Git 根>')
+    throw new Error('用法：node scripts/devex-source-size.ts --root <绝对前端 Git 根>')
   const result = scan(gitRoot(raw))
   process.stdout.write(`${JSON.stringify(result)}\n`)
   if (result.violations.length) process.exitCode = 1
 } catch (error) {
-  process.stderr.write(`DevEx 前端源码规模检查失败：${error.message}\n`)
+  process.stderr.write(`DevEx 前端源码规模检查失败：${(error as Error).message}\n`)
   process.exitCode = 1
 }

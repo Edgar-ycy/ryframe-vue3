@@ -5,7 +5,7 @@ import { validateSourceDomains } from './build-source-domains.ts'
 import {
   validateBackendBuildSources,
   validateFrontendBuildSources,
-} from './build-receipt-schema.mjs'
+} from './build-receipt-schema.ts'
 import { endpointPort, restoreRuntimeBinding } from './restore-runtime-binding.ts'
 import { isResourceScopeId } from './resource-scope.ts'
 import { isB0Authority } from './restore-b0-adapter.mjs'

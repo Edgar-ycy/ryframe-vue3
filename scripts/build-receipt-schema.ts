@@ -1,33 +1,36 @@
 import { validateSourceDomains as validateFrontendSourceDomains } from './build-source-domains.ts'
-import { canonicalDigest, validateSourceInventory } from './build-source-inventory.ts'
+import {
+  canonicalDigest,
+  exactObject,
+  hex,
+  validateSourceInventory,
+  type InventoryFile,
+  type SourceInventory,
+} from './build-source-inventory.ts'
 import { validateBuildContext as validateFrontendBuildContext } from './build-context-schema.mjs'
 
-const validHex = (value, size) =>
-  typeof value === 'string' && new RegExp(`^[a-f0-9]{${size}}$`, 'u').test(value)
+const backendRoles = ['api', 'worker'] as const
+type BackendRole = (typeof backendRoles)[number]
 
-function exactObject(value, fields, message) {
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    Object.keys(value).sort().join('\0') !== [...fields].sort().join('\0')
-  )
-    throw new Error(message)
+type BuildSources = { sources: unknown; build: unknown }
+type BackendBuildReceipt = BuildSources & {
+  artifacts?: Partial<Record<BackendRole, { command?: unknown } | null>> | null
 }
+type FrontendBuildReceipt = BuildSources & { format_version: unknown }
 
-function verifyBuildSource(sources, expectedSha) {
+function verifyBuildSource(sources: { full: SourceInventory }, expectedSha: string): void {
   const source = sources.full.source.snapshot
   if (
     source.head !== expectedSha ||
-    !validHex(source.head, 40) ||
-    !validHex(source.patch_sha256, 64) ||
+    !hex(source.head, 40) ||
+    !hex(source.patch_sha256, 64) ||
     !Array.isArray(source.files) ||
     source.clean !== true
   )
     throw new Error('运行产物收据内嵌构建未绑定精确干净源码')
 }
 
-function backendProductRoles(relative) {
+function backendProductRoles(relative: string): BackendRole[] {
   const parts = relative.split('/')
   const first = parts[0]
   if (['tools', 'xtask', 'tests', '.github', 'architecture', 'docs', 'deploy'].includes(first))
@@ -71,7 +74,7 @@ function backendProductRoles(relative) {
   return ['api', 'worker']
 }
 
-function backendTool(relative) {
+function backendTool(relative: string): boolean {
   const parts = relative.split('/')
   return (
     ['tools', 'xtask', 'tests', '.github', 'architecture'].includes(parts[0]) ||
@@ -81,18 +84,18 @@ function backendTool(relative) {
   )
 }
 
-function sourceGroup(files, selected) {
-  const byPath = new Map(files.map((item) => [item.path, item]))
+function sourceGroup(files: readonly InventoryFile[], selected: string[]) {
+  const byPath = new Map(files.map((item) => [item.path, item] as const))
   return {
     sha256: canonicalDigest(selected.map((relative) => byPath.get(relative))),
     files: selected,
   }
 }
 
-export function backendSourceDomains(inventory) {
-  validateSourceInventory(inventory)
-  const roles = { api: [], worker: [] }
-  const tools = []
+export function backendSourceDomains(value: unknown) {
+  const inventory = validateSourceInventory(value)
+  const roles: Record<BackendRole, string[]> = { api: [], worker: [] }
+  const tools: string[] = []
   for (const file of inventory.files) {
     for (const role of backendProductRoles(file.path)) roles[role].push(file.path)
     if (backendTool(file.path)) tools.push(file.path)
@@ -107,17 +110,17 @@ export function backendSourceDomains(inventory) {
   }
 }
 
-function validateBackendSourceDomains(value) {
+function validateBackendSourceDomains(value: unknown): ReturnType<typeof backendSourceDomains> {
   exactObject(value, ['product', 'tools', 'full'], '后端构建来源分域字段无效')
-  exactObject(value.product, ['api', 'worker'], '后端产品来源角色无效')
+  exactObject(value.product, backendRoles, '后端产品来源角色无效')
   const expected = backendSourceDomains(validateSourceInventory(value.full))
   if (canonicalDigest(value) !== canonicalDigest(expected)) {
     throw new Error('后端构建来源分域与完整清单不一致')
   }
-  return value
+  return value as ReturnType<typeof backendSourceDomains>
 }
 
-function backendCommand(role, jobs) {
+function backendCommand(role: BackendRole, jobs: string): string[] {
   const [feature, name] = role === 'api' ? ['bin-api', 'ryframe'] : ['bin-worker', 'ryframe-worker']
   return [
     'cargo',
@@ -136,24 +139,25 @@ function backendCommand(role, jobs) {
   ]
 }
 
-function validateBuildEnvironment(value) {
+function validateBuildEnvironment(value: unknown): void {
   exactObject(value, ['variables', 'sha256'], '后端构建环境摘要无效')
   if (
     !Array.isArray(value.variables) ||
-    JSON.stringify(value.variables) !== JSON.stringify([...new Set(value.variables)].sort()) ||
-    !value.variables.every((name) => typeof name === 'string' && name) ||
-    !validHex(value.sha256, 64)
+    JSON.stringify(value.variables) !==
+      JSON.stringify([...new Set<unknown>(value.variables)].sort()) ||
+    !value.variables.every((name: unknown) => typeof name === 'string' && name) ||
+    !hex(value.sha256, 64)
   )
     throw new Error('后端构建环境摘要无效')
 }
 
-function validateBackendBuildContext(value) {
+function validateBackendBuildContext(value: unknown): Record<BackendRole, unknown> {
   exactObject(
     value,
     ['commands', 'profile', 'target', 'jobs', 'toolchain', 'environment'],
     '后端构建上下文字段无效',
   )
-  exactObject(value.commands, ['api', 'worker'], '后端构建命令字段无效')
+  exactObject(value.commands, backendRoles, '后端构建命令字段无效')
   exactObject(value.toolchain, ['cargo', 'rustc'], '后端构建工具链字段无效')
   const { jobs } = value
   const jobCount = Number(jobs)
@@ -175,26 +179,30 @@ function validateBackendBuildContext(value) {
   )
     throw new Error('后端构建命令或工具链上下文无效')
   validateBuildEnvironment(value.environment)
+  return value.commands
 }
 
-export function validateBackendBuildSources(receipt, expectedSha) {
-  validateBackendSourceDomains(receipt.sources)
-  verifyBuildSource(receipt.sources, expectedSha)
-  validateBackendBuildContext(receipt.build)
-  for (const role of ['api', 'worker']) {
-    if (
-      JSON.stringify(receipt.artifacts?.[role]?.command) !==
-      JSON.stringify(receipt.build.commands[role])
-    )
+export function validateBackendBuildSources(
+  receipt: BackendBuildReceipt,
+  expectedSha: string,
+): void {
+  const sources = validateBackendSourceDomains(receipt.sources)
+  verifyBuildSource(sources, expectedSha)
+  const commands = validateBackendBuildContext(receipt.build)
+  for (const role of backendRoles) {
+    if (JSON.stringify(receipt.artifacts?.[role]?.command) !== JSON.stringify(commands[role]))
       throw new Error('后端构建产物命令必须与构建上下文一致')
   }
 }
 
-export function validateFrontendBuildSources(receipt, expectedSha) {
-  validateFrontendSourceDomains(receipt.sources)
-  verifyBuildSource(receipt.sources, expectedSha)
-  validateFrontendBuildContext(receipt.build)
-  if (receipt.format_version !== 3 || receipt.build.identity.frontend_commit !== expectedSha) {
+export function validateFrontendBuildSources(
+  receipt: FrontendBuildReceipt,
+  expectedSha: string,
+): void {
+  const sources = validateFrontendSourceDomains(receipt.sources)
+  verifyBuildSource(sources, expectedSha)
+  const build = validateFrontendBuildContext(receipt.build)
+  if (receipt.format_version !== 3 || build.identity.frontend_commit !== expectedSha) {
     throw new Error('前端构建格式或身份与声明来源不一致')
   }
 }

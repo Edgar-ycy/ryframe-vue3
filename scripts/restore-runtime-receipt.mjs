@@ -6,7 +6,7 @@ import {
   validateBackendBuildSources,
   validateFrontendBuildSources,
 } from './build-receipt-schema.mjs'
-import { endpointPort, restoreRuntimeBinding } from './restore-runtime-binding.mjs'
+import { endpointPort, restoreRuntimeBinding } from './restore-runtime-binding.ts'
 import { isResourceScopeId } from './resource-scope.ts'
 import { isB0Authority } from './restore-b0-adapter.mjs'
 

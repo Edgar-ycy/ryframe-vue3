@@ -6,7 +6,7 @@ import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 
-import { renderResourceAssets } from '../resource-render/index.mjs'
+import { renderResourceAssets } from '../resource-render/index.ts'
 import { parseJson } from '../resource-render/json.ts'
 import { maxInputBytes, readRequest, renderRequest } from '../resource-render/protocol.ts'
 

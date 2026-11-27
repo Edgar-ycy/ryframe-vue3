@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { renderFields } from '../resource-render/fields.ts'
-import { renderResourceAssets } from '../resource-render/index.mjs'
+import { renderResourceAssets } from '../resource-render/index.ts'
 import { presentation } from '../resource-render/presentation.ts'
 import { renderTransport } from '../resource-render/transport.ts'
 import { fixture } from './fixtures/resource-render/builders.mjs'

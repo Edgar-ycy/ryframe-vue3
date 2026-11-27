@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-import { renderResourceAssets } from '../resource-render/index.mjs'
+import { renderResourceAssets } from '../resource-render/index.ts'
 import { execute } from './fixtures/resource-render/boundary-runtime.mjs'
 import { resourceDefinition } from '../resource-render/resource.ts'
 

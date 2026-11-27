@@ -1,4 +1,4 @@
-import { renderResourceAssets } from './index.mjs'
+import { renderResourceAssets } from './index.ts'
 import { parseJson } from './json.ts'
 
 type ResourceHeader = { schema_version: 1; profile: 'flat_crud' }

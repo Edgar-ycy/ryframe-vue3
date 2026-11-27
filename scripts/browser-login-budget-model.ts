@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { isResourceScopeId } from './resource-scope.mjs'
+import { isResourceScopeId } from './resource-scope.ts'
 
 export const marginMs = 250
 export const maximumBuckets = 1024

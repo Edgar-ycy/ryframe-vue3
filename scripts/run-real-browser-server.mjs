@@ -1,7 +1,7 @@
 import { isAbsolute, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { loadRealBrowserEnvironment } from './real-browser-environment.mjs'
-import { isResourceScopeId } from './resource-scope.mjs'
+import { isResourceScopeId } from './resource-scope.ts'
 
 export class BrowserServerUsageError extends Error {}
 

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { loadToolInputs, toolObject } from './tool-inputs.mjs'
 import { readBrowserControl } from './browser-control.ts'
-import { isResourceScopeId } from './resource-scope.mjs'
+import { isResourceScopeId } from './resource-scope.ts'
 
 function required(environment, name) {
   const value = environment[name]

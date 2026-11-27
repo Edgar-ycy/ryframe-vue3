@@ -1,4 +1,4 @@
-import { isResourceScopeId } from './resource-scope.mjs'
+import { isResourceScopeId } from './resource-scope.ts'
 
 export type SessionResource = { kind: 'user' | 'role'; name: string; id: string }
 

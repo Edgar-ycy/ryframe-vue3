@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createBrowserControl } from './browser-control.ts'
-import { requireUnusedRealBrowserArtifacts } from './real-browser-artifacts.mjs'
+import { requireUnusedRealBrowserArtifacts } from './real-browser-artifacts.ts'
 import {
   loadRealBrowserEnvironment,
   loadRealBrowserInput,

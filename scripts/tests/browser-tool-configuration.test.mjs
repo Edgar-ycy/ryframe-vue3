@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events'
 import test from 'node:test'
 import { fixture } from './application-config-fixture.mjs'
 import { createBrowserControl, readBrowserControl } from '../browser-control.ts'
-import { realBrowserArtifactDirectories } from '../real-browser-artifacts.mjs'
+import { realBrowserArtifactDirectories } from '../real-browser-artifacts.ts'
 import { runBrowser, parseBrowserArguments } from '../run-browser.mjs'
 import { loadSmokeBrowserConfiguration } from '../smoke-browser-configuration.ts'
 import {

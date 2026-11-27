@@ -20,7 +20,7 @@ test('浏览器任务通过 CLI 控制，子进程只继承应用选择与第三
     checkTasks('browser', { real: true, fixture: 'business', server: 'preview' })[0],
   ]) {
     assert.deepEqual(checkTaskEnvironment(task, inherited), { APP_ENV: 'test', PATH: 'host-tools' })
-    assert.equal(task.node[0], 'scripts/run-browser.mjs')
+    assert.equal(task.node[0], 'scripts/run-browser.ts')
   }
   assert.equal(inherited.RYFRAME_E2E_RUN_ID, 'old')
 })
@@ -52,7 +52,7 @@ test('生成页面计划选择受管真实 core 入口并拒绝混入其他阶�
   assert.equal(options.fixture, 'core')
   assert.equal(options.generated, true)
   assert.deepEqual(checkTasks(options.stage, options)[0].node, [
-    'scripts/run-browser.mjs',
+    'scripts/run-browser.ts',
     '--generated',
     '--real',
     '--fixture',
@@ -157,7 +157,7 @@ test('真实业务浏览器计划与执行共用明确的配置与运行绑定',
   assert.deepEqual(checkTasks(options.stage, options), [
     {
       name: 'browser-real',
-      node: ['scripts/run-browser.mjs', '--real', '--fixture', 'business', '--server', 'preview'],
+      node: ['scripts/run-browser.ts', '--real', '--fixture', 'business', '--server', 'preview'],
     },
   ])
   for (const args of [

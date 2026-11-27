@@ -1,5 +1,5 @@
 import { toolProcessEnvironment } from './tool-inputs.mjs'
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createBrowserControl } from './browser-control.ts'
@@ -10,8 +10,22 @@ import {
   validateRealBrowserEnvironment,
 } from './real-browser-environment.mjs'
 
-export function parseBrowserArguments(argv) {
-  const options = {}
+type BrowserOptions = {
+  real?: boolean
+  generated?: boolean
+  spec?: string
+  fixture?: 'core' | 'business'
+  server?: 'dev' | 'preview'
+}
+
+type BrowserExecutor = (
+  command: string,
+  argv: string[],
+  options: SpawnOptions,
+) => Pick<ChildProcess, 'once'>
+
+export function parseBrowserArguments(argv: readonly string[]): BrowserOptions {
+  const options: BrowserOptions = {}
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index]
     if (flag === '--real' && !options.real) options.real = true
@@ -21,15 +35,13 @@ export function parseBrowserArguments(argv) {
       options.spec = argv[++index]
       if (!options.spec || !/^[a-z0-9]+(?:-[a-z0-9]+)*\.spec\.ts$/.test(options.spec))
         throw new Error('--spec 必须为生成页面测试文件名')
-    } else if (['--fixture', '--server'].includes(flag)) {
-      const key = flag.slice(2)
+    } else if (flag === '--fixture' || flag === '--server') {
       const value = argv[++index]
-      if (
-        options[key] ||
-        !(key === 'fixture' ? ['core', 'business'] : ['dev', 'preview']).includes(value)
-      )
-        throw new Error('浏览器参数无效或重复')
-      options[key] = value
+      if (flag === '--fixture' && !options.fixture && (value === 'core' || value === 'business'))
+        options.fixture = value
+      else if (flag === '--server' && !options.server && (value === 'dev' || value === 'preview'))
+        options.server = value
+      else throw new Error('浏览器参数无效或重复')
     } else throw new Error('浏览器参数无效或重复')
   }
   if (options.fixture && !options.real) throw new Error('--fixture 仅适用于真实验收')
@@ -39,7 +51,7 @@ export function parseBrowserArguments(argv) {
   return options
 }
 
-function validateSpec(options) {
+function validateSpec(options: BrowserOptions) {
   if (
     options.spec !== undefined &&
     (!options.generated ||
@@ -51,7 +63,11 @@ function validateSpec(options) {
     throw new Error('--spec 仅接受真实 core 生成页面测试文件名')
 }
 
-export async function runBrowser(options, root = process.cwd(), execute = spawn) {
+export async function runBrowser(
+  options: BrowserOptions,
+  root = process.cwd(),
+  execute: BrowserExecutor = spawn,
+): Promise<void> {
   validateSpec(options)
   if (options.generated) {
     if (!options.real || (options.fixture && options.fixture !== 'core'))
@@ -94,7 +110,7 @@ export async function runBrowser(options, root = process.cwd(), execute = spawn)
           ]
         : []),
     ]
-    await new Promise((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       const child = execute(
         windows ? process.execPath : 'corepack',
         windows ? [corepack, ...args] : args,
@@ -114,7 +130,7 @@ export async function runBrowser(options, root = process.cwd(), execute = spawn)
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   Promise.resolve()
     .then(() => runBrowser(parseBrowserArguments(process.argv.slice(2))))
-    .catch((error) => {
+    .catch((error: Error) => {
       console.error(error.message)
       process.exitCode = 1
     })

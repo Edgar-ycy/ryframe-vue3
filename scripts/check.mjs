@@ -125,7 +125,7 @@ export function checkTasks(stage, options = {}) {
       {
         name: 'browser-real',
         node: [
-          'scripts/run-browser.mjs',
+          'scripts/run-browser.ts',
           ...(options.generated ? ['--generated'] : []),
           '--real',
           '--fixture',
@@ -170,7 +170,7 @@ export function checkTasks(stage, options = {}) {
       { name: 'production-build', args: ['build'] },
       { name: 'bundle-budget', node: ['scripts/check-bundle-budget.ts'] },
     ],
-    browser: [{ name: 'browser-smoke', node: ['scripts/run-browser.mjs'] }],
+    browser: [{ name: 'browser-smoke', node: ['scripts/run-browser.ts'] }],
   }
   if (stage === 'full') {
     return ['contract', 'static', 'unit', 'build'].flatMap((name) =>

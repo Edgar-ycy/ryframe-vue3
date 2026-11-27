@@ -44,6 +44,7 @@ export function validateRealBrowserEnvironment(
 ): Readonly<RealBrowserEnvironment>
 
 export function loadRealBrowserEnvironment(root?: string): Readonly<RealBrowserEnvironment>
+export function loadRealBrowserInput(root?: string): Record<string, unknown>
 export function browserChannel(value: unknown): string | undefined
 export function realBrowserCredentials(
   root?: string,

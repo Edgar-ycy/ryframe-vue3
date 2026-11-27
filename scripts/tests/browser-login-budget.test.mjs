@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { resolve, join } from 'node:path'
 import test from 'node:test'
 import { promisify } from 'node:util'
-import { createLoginBudget, fixedClientAddress } from '../browser-login-budget.mjs'
+import { createLoginBudget, fixedClientAddress } from '../browser-login-budget.ts'
 
 const identity = { tenantId: 'system', username: 'admin' }
 const address = '198.18.1.2'
@@ -89,7 +89,7 @@ test('身份归一化后的 principal 跨客户共享预算；同 IP 换用户�
 
 test('多个进程并发预约经原子锁串行记账，不会丢失消费次数', async (t) => {
   const value = fixture(t)
-  const module = new URL('../browser-login-budget.mjs', import.meta.url).href
+  const module = new URL('../browser-login-budget.ts', import.meta.url).href
   const source = `
     import { createLoginBudget } from ${JSON.stringify(module)}
     const budget = createLoginBudget({ statePath: process.argv[1], scope: 'login-test',
@@ -117,7 +117,7 @@ test('多个进程并发预约经原子锁串行记账，不会丢失消费次�
 
 test('进程重启继承未完成预约，预约后退出只在窗口过去后释放预算', async (t) => {
   const value = fixture(t)
-  const module = new URL('../browser-login-budget.mjs', import.meta.url).href
+  const module = new URL('../browser-login-budget.ts', import.meta.url).href
   const source = `
     import { createLoginBudget } from ${JSON.stringify(module)}
     const budget = createLoginBudget({ statePath: process.argv[1], scope: 'login-test',

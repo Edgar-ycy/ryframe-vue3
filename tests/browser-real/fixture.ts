@@ -1,7 +1,7 @@
 import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
 import { test as base, type BrowserContext } from '@playwright/test'
 import { guardNetwork } from './network'
-import { fixedClientAddress } from '../../scripts/browser-login-budget.mjs'
+import { fixedClientAddress } from '../../scripts/browser-login-budget.ts'
 import { registerClientAddress } from './client-address'
 
 export const test = base.extend<{

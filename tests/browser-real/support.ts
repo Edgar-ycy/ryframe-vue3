@@ -4,7 +4,7 @@ import { selectLoginTenant } from './login-tenant'
 import { expect, type Page, type Response } from '@playwright/test'
 import { expectNoSeriousAccessibilityViolations } from '../browser/support/accessibility'
 import { randomUUID } from 'node:crypto'
-import { configuredLoginBudget } from '../../scripts/browser-login-budget.mjs'
+import { configuredLoginBudget } from '../../scripts/browser-login-budget.ts'
 import { isResourceScopeId } from '../../scripts/resource-scope.mjs'
 import { clientAddress } from './client-address'
 

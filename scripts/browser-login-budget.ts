@@ -1,20 +1,40 @@
-import { loadRealBrowserEnvironment } from './real-browser-environment.mjs'
+import {
+  loadRealBrowserEnvironment,
+  type RealBrowserEnvironment,
+} from './real-browser-environment.mjs'
 import { setTimeout } from 'node:timers/promises'
 import {
   completeLogin,
   loginBinding,
   loginKeys,
   reserveLogin,
-} from './browser-login-budget-model.mjs'
-import { updateLedger } from './browser-login-ledger.mjs'
+  type LoginIdentity,
+  type LoginLedger,
+  type LoginReservation,
+} from './browser-login-budget-model.ts'
+import { updateLedger } from './browser-login-ledger.ts'
 
-export { fixedClientAddress } from './browser-login-budget-model.mjs'
+export { fixedClientAddress, type LoginReservation } from './browser-login-budget-model.ts'
 
-export function createLoginBudget(options) {
+export type LoginBudget = {
+  reserve(identity: LoginIdentity, address: string): Promise<LoginReservation>
+  complete(reservation: LoginReservation): Promise<void>
+}
+
+export function createLoginBudget(options: {
+  statePath: string
+  scope: string
+  capacity: number
+  windowMs: number
+  now?: () => number
+  sleep?: (milliseconds: number) => Promise<unknown>
+  onWait?: (milliseconds: number) => void
+}): LoginBudget {
   const binding = loginBinding(options)
   const { statePath, now = Date.now, sleep = setTimeout, onWait = () => {} } = options
   if (!statePath) throw new Error('真实登录必须显式提供 loginBudgetState')
-  const update = (change) => updateLedger(statePath, binding, now, change)
+  const update = <T>(change: (state: LoginLedger, current: number) => T) =>
+    updateLedger(statePath, binding, now, change)
   return {
     async reserve(identity, address) {
       const keys = loginKeys(identity, address)
@@ -33,7 +53,9 @@ export function createLoginBudget(options) {
   }
 }
 
-export function configuredLoginBudget(environment = loadRealBrowserEnvironment()) {
+export function configuredLoginBudget(
+  environment: RealBrowserEnvironment = loadRealBrowserEnvironment(),
+) {
   return createLoginBudget({
     statePath: environment.loginBudgetState,
     scope: environment.scopeId,

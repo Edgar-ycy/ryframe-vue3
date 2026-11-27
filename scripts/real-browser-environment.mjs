@@ -1,7 +1,7 @@
 import { isAbsolute, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { loadToolInputs, toolObject } from './tool-inputs.mjs'
+import { loadToolInputs, toolObject } from './tool-inputs.ts'
 import { readBrowserControl } from './browser-control.ts'
 import { isResourceScopeId } from './resource-scope.ts'
 

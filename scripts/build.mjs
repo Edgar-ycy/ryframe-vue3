@@ -7,7 +7,7 @@ import { buildSourceSnapshot } from './build-source.mjs'
 import { loadFrontendConfiguration, requireSameOrigin } from './frontend-tool-config.mjs'
 import { prepareBuildIdentity } from './build-identity.mjs'
 import { writeBuildReceipt } from './restore-build.ts'
-import { bundledCorepackPath } from './tool-inputs.mjs'
+import { bundledCorepackPath } from './tool-inputs.ts'
 
 export function parseBuildArguments(argv) {
   const options = { real: false, plan: false }

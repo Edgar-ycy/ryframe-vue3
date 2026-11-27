@@ -1,4 +1,4 @@
-import { toolProcessEnvironment } from '../../scripts/tool-inputs.mjs'
+import { toolProcessEnvironment } from '../../scripts/tool-inputs.ts'
 import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
 import { execFile } from 'node:child_process'
 import path from 'node:path'

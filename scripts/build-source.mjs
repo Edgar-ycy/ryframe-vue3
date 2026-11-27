@@ -7,7 +7,7 @@ import { loadFrontendConfiguration } from './frontend-tool-config.mjs'
 import { readBuildIdentity } from './build-identity.mjs'
 import { captureSourceInventory } from './build-source-inventory.ts'
 import { sourceDomains } from './build-source-domains.ts'
-import { bundledCorepackPath } from './tool-inputs.mjs'
+import { bundledCorepackPath } from './tool-inputs.ts'
 
 export { validateBuildContext } from './build-context-schema.mjs'
 

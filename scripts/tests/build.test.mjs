@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildTasks, parseBuildArguments, runBuild } from '../build.mjs'
 import { packageManagerInvocation } from '../build-source.mjs'
-import { bundledCorepackPath } from '../tool-inputs.mjs'
+import { bundledCorepackPath } from '../tool-inputs.ts'
 
 test('构建从宿主 Node 的实际发行目录定位 Corepack', () => {
   assert.equal(

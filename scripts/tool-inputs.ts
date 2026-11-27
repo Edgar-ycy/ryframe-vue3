@@ -6,8 +6,8 @@ const fields = new Set(['application_config_dir', 'api_contract', 'real_browser'
 
 export function bundledCorepackPath(
   nodeExecutable = process.execPath,
-  platform = process.platform,
-) {
+  platform: NodeJS.Platform = process.platform,
+): string {
   const windows = platform === 'win32'
   const paths = windows ? path.win32 : path.posix
   return paths.join(
@@ -17,10 +17,14 @@ export function bundledCorepackPath(
   )
 }
 
-export function loadToolInputs(root) {
+export function loadToolInputs(root: string): {
+  value: Record<string, unknown>
+  files: { path: string; sha256: string }[]
+} {
   const before = inputs.map((file) => readManagedJson(root, file, `前端工具配置 ${file}`))
-  const value = {}
-  for (const input of before.filter(Boolean)) {
+  const selected = before.filter((input) => input !== null)
+  const value: Record<string, unknown> = {}
+  for (const input of selected) {
     if (
       !input.value ||
       typeof input.value !== 'object' ||
@@ -34,10 +38,14 @@ export function loadToolInputs(root) {
   inputs.forEach((file, index) =>
     unchangedManagedJson(root, file, before[index], `前端工具配置 ${file}`),
   )
-  return { value, files: before.filter(Boolean).map((input) => input.source) }
+  return { value, files: selected.map((input) => input.source) }
 }
 
-export function toolObject(value, allowed, label) {
+export function toolObject(
+  value: unknown,
+  allowed: readonly string[],
+  label: string,
+): Record<string, unknown> {
   if (
     !value ||
     typeof value !== 'object' ||
@@ -46,10 +54,12 @@ export function toolObject(value, allowed, label) {
   ) {
     throw new Error(`${label}字段无效；请核对配置结构`)
   }
-  return value
+  return value as Record<string, unknown>
 }
 
-export function toolProcessEnvironment(environment = process.env) {
+export function toolProcessEnvironment(
+  environment: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
   return Object.fromEntries(
     Object.entries(environment).filter(([name]) => {
       const key = name.toUpperCase()

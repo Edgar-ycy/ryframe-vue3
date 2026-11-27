@@ -1,4 +1,4 @@
-import { toolProcessEnvironment } from './tool-inputs.mjs'
+import { toolProcessEnvironment } from './tool-inputs.ts'
 import { execFileSync } from 'node:child_process'
 import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'

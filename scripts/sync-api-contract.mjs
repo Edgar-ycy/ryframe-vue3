@@ -14,7 +14,7 @@ import {
 } from './api-contract-state.mjs'
 
 import { pathToFileURL } from 'node:url'
-import { loadToolInputs, toolObject } from './tool-inputs.mjs'
+import { loadToolInputs, toolObject } from './tool-inputs.ts'
 import { optionalManagedFile } from './application-config-files.ts'
 
 const execFileAsync = promisify(execFile)

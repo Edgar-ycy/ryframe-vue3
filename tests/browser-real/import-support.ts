@@ -1,4 +1,4 @@
-import { toolProcessEnvironment } from '../../scripts/tool-inputs.mjs'
+import { toolProcessEnvironment } from '../../scripts/tool-inputs.ts'
 import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
 import { expect, type Page, type TestInfo } from '@playwright/test'
 import { execFileSync } from 'node:child_process'

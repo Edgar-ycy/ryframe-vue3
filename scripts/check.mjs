@@ -1,4 +1,4 @@
-import { toolProcessEnvironment } from './tool-inputs.mjs'
+import { toolProcessEnvironment } from './tool-inputs.ts'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'

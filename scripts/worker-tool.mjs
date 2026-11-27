@@ -8,7 +8,7 @@ import { checkApplicationPath } from './application-config-paths.ts'
 import { readManagedJson, unchangedManagedJson } from './application-config-files.ts'
 import { parseJson } from './resource-render/json.ts'
 import { validateWorkerTool } from './real-browser-environment.mjs'
-import { toolProcessEnvironment } from './tool-inputs.mjs'
+import { toolProcessEnvironment } from './tool-inputs.ts'
 export { parseJson as parseWorkerJson }
 
 const bindingFile = '.local-tests/frontend-origin-tool.json'

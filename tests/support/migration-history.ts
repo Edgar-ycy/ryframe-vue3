@@ -1,4 +1,4 @@
-import { toolProcessEnvironment } from '../../scripts/tool-inputs.mjs'
+import { toolProcessEnvironment } from '../../scripts/tool-inputs.ts'
 import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
 import type { RealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
 import { bindWorkerTool } from '../../scripts/worker-tool.mjs'

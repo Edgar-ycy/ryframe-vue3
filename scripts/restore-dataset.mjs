@@ -1,4 +1,4 @@
-import { toolProcessEnvironment } from './tool-inputs.mjs'
+import { toolProcessEnvironment } from './tool-inputs.ts'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import path from 'node:path'

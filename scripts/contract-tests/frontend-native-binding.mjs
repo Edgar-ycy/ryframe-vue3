@@ -3,7 +3,7 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { readConsumerContext } from '../consumer-context.mjs'
 import { checkApplicationPath } from '../application-config-paths.ts'
-import { toolProcessEnvironment } from '../tool-inputs.mjs'
+import { toolProcessEnvironment } from '../tool-inputs.ts'
 
 const limit = 16 * 1024 * 1024
 

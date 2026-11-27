@@ -1,4 +1,4 @@
-import { toolProcessEnvironment } from './tool-inputs.mjs'
+import { toolProcessEnvironment } from './tool-inputs.ts'
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'

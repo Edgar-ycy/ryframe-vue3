@@ -3,7 +3,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { readManagedJson } from './application-config-files.ts'
 import { checkApplicationPath } from './application-config-paths.ts'
-import { loadToolInputs, toolObject } from './tool-inputs.mjs'
+import { loadToolInputs, toolObject } from './tool-inputs.ts'
 
 const relative = '.local-tests/browser-control.json'
 

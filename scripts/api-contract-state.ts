@@ -5,6 +5,33 @@ import path from 'node:path'
 import { requireApiPrefixContract } from './api-prefix-contract.ts'
 import { requirePermissionCatalog } from './permission-catalog-contract.ts'
 
+type SourceMetadata = {
+  schema_version: 1
+  backend_repository: string
+  backend_commit: string
+  openapi_path: string
+  openapi_version: string
+  sha256: string
+}
+
+type CandidateMarker = { mode: 'candidate'; schema_version: 1 } & Record<
+  'candidate_sha256' | 'formal_source_sha256' | 'openapi_version',
+  string
+>
+
+type Fields = Record<string, unknown>
+type ContractBytes = Parameters<TextDecoder['decode']>[0]
+type OpenApiDocument = { openapi: unknown; info: { title: 'RyFrame API' } }
+type ContractInput = Fields & {
+  info?: { title?: unknown; version?: unknown } | null
+}
+type NoticePolicyInput = { version?: unknown; content_markdown?: Fields | null }
+type LocalContractState = {
+  bytes: Buffer
+  document: OpenApiDocument
+  metadata: SourceMetadata
+} & ({ mode: 'candidate'; marker: CandidateMarker } | { mode: 'formal'; marker: null })
+
 export const candidateMarkerRelativePath = 'openapi/candidate.json'
 export const defaultOpenApiPath = 'openapi/openapi.json'
 
@@ -20,25 +47,27 @@ const markerKeys = [
   'schema_version',
 ]
 
-export function sha256(value) {
+export function sha256(value: string | NodeJS.ArrayBufferView): string {
   return createHash('sha256').update(value).digest('hex')
 }
 
-export function canonicalJson(value) {
+export function canonicalJson(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`
 }
 
-function normalizedVersion(value) {
+function normalizedVersion(value: unknown): string | null {
   return typeof value === 'string' && value.trim() === value && value.length > 0 ? value : null
 }
 
-export function apiVersionContractViolation(packageDocument, openApiDocument) {
-  const packageVersion = normalizedVersion(packageDocument?.version)
+export function apiVersionContractViolation(packageDocument: unknown, openApiDocument: unknown) {
+  const packageVersion = normalizedVersion(
+    (packageDocument as { version?: unknown } | null | undefined)?.version,
+  )
   if (!packageVersion) {
     return 'package.json version must be a non-empty trimmed string'
   }
 
-  const openApiVersion = normalizedVersion(openApiDocument?.info?.version)
+  const openApiVersion = normalizedVersion((openApiDocument as ContractInput | null)?.info?.version)
   if (!openApiVersion) {
     return 'OpenAPI info.version must be a non-empty trimmed string'
   }
@@ -53,23 +82,27 @@ export function apiVersionContractViolation(packageDocument, openApiDocument) {
   return null
 }
 
-export function normalizeRepository(value) {
+// 保留非字符串输入原有的 trim 错误及其诊断。
+export function normalizeRepository(input: unknown): string {
+  const value = input as string | null | undefined
   const repository = value?.trim()
   if (!repositoryPattern.test(repository ?? '')) {
     throw new Error('backend_repository 必须是 owner/repository 标识')
   }
-  return repository
+  return repository as string
 }
 
-export function normalizeCommit(value) {
+export function normalizeCommit(input: unknown): string {
+  const value = input as string | null | undefined
   const commit = value?.trim().toLowerCase()
   if (!commitPattern.test(commit ?? '')) {
     throw new Error('backend_commit 必须是完整的 40 字符 Git 提交 SHA')
   }
-  return commit
+  return commit as string
 }
 
-export function normalizeOpenApiPath(value) {
+export function normalizeOpenApiPath(input: unknown): string {
+  const value = input as string | null | undefined
   const sourcePath = value?.trim() || defaultOpenApiPath
   const segments = sourcePath.split('/')
   if (
@@ -82,20 +115,21 @@ export function normalizeOpenApiPath(value) {
   return sourcePath
 }
 
-export function validateMetadata(value) {
+export function validateMetadata(value: unknown): SourceMetadata {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('openapi/source.json 必须包含对象')
   }
-  if (value.schema_version !== 1) {
+  const fields = value as Fields
+  if (fields.schema_version !== 1) {
     throw new Error('openapi/source.json 使用了不支持的 schema_version')
   }
-  const metadata = {
+  const metadata: SourceMetadata = {
     schema_version: 1,
-    backend_repository: normalizeRepository(value.backend_repository),
-    backend_commit: normalizeCommit(value.backend_commit),
-    openapi_path: normalizeOpenApiPath(value.openapi_path),
-    openapi_version: String(value.openapi_version ?? ''),
-    sha256: String(value.sha256 ?? '').toLowerCase(),
+    backend_repository: normalizeRepository(fields.backend_repository),
+    backend_commit: normalizeCommit(fields.backend_commit),
+    openapi_path: normalizeOpenApiPath(fields.openapi_path),
+    openapi_version: String(fields.openapi_version ?? ''),
+    sha256: String(fields.sha256 ?? '').toLowerCase(),
   }
   if (!metadata.openapi_version.startsWith('3.')) {
     throw new Error('openapi/source.json 必须记录 OpenAPI 3 版本')
@@ -106,7 +140,7 @@ export function validateMetadata(value) {
   return metadata
 }
 
-export function validateCandidateMarker(value) {
+export function validateCandidateMarker(value: unknown): CandidateMarker {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('openapi/candidate.json 必须包含对象')
   }
@@ -114,14 +148,15 @@ export function validateCandidateMarker(value) {
   if (keys.length !== markerKeys.length || keys.some((key, index) => key !== markerKeys[index])) {
     throw new Error('openapi/candidate.json 字段集合无效')
   }
-  if (value.schema_version !== 1 || value.mode !== 'candidate') {
+  const fields = value as Fields
+  if (fields.schema_version !== 1 || fields.mode !== 'candidate') {
     throw new Error('openapi/candidate.json 必须使用 schema_version=1 和 mode=candidate')
   }
-  const marker = {
-    candidate_sha256: String(value.candidate_sha256 ?? '').toLowerCase(),
-    formal_source_sha256: String(value.formal_source_sha256 ?? '').toLowerCase(),
+  const marker: CandidateMarker = {
+    candidate_sha256: String(fields.candidate_sha256 ?? '').toLowerCase(),
+    formal_source_sha256: String(fields.formal_source_sha256 ?? '').toLowerCase(),
     mode: 'candidate',
-    openapi_version: String(value.openapi_version ?? ''),
+    openapi_version: String(fields.openapi_version ?? ''),
     schema_version: 1,
   }
   if (!marker.openapi_version.startsWith('3.')) {
@@ -136,28 +171,33 @@ export function validateCandidateMarker(value) {
   return marker
 }
 
-export function parseContract(bytes, label) {
-  let source
+export function parseContract(bytes: ContractBytes, label: string): OpenApiDocument {
+  let source: string
   try {
     source = decoder.decode(bytes)
   } catch (error) {
-    throw new Error(`${label} 不是有效 UTF-8：${error.message}`, { cause: error })
+    throw new Error(`${label} 不是有效 UTF-8：${(error as Error).message}`, { cause: error })
   }
-  let document
+  let document: unknown
   try {
     document = JSON.parse(source)
   } catch (error) {
-    throw new Error(`${label} 不是有效 JSON：${error.message}`, { cause: error })
+    throw new Error(`${label} 不是有效 JSON：${(error as Error).message}`, { cause: error })
   }
   validateContract(document, label)
   return document
 }
 
-export function validateContract(document, label) {
+function isInteger(value: unknown): value is number {
+  return Number.isInteger(value)
+}
+
+export function validateContract(input: unknown, label: string): asserts input is OpenApiDocument {
+  const document = input as ContractInput
   if (!String(document.openapi).startsWith('3.') || document.info?.title !== 'RyFrame API') {
     throw new Error(`${label} 不是受支持的 RyFrame OpenAPI 3 契约`)
   }
-  const passwordPolicy = document['x-ryframe-password-policy']
+  const passwordPolicy = document['x-ryframe-password-policy'] as Fields | undefined
   if (
     !passwordPolicy ||
     passwordPolicy.version !== 1 ||
@@ -169,12 +209,12 @@ export function validateContract(document, label) {
   ) {
     throw new Error(`${label} 缺少受支持的 RyFrame 密码策略`)
   }
-  const noticePolicy = document['x-ryframe-notice-policy']
+  const noticePolicy = document['x-ryframe-notice-policy'] as NoticePolicyInput | undefined
   if (
     !noticePolicy ||
     noticePolicy.version !== 1 ||
-    !Number.isInteger(noticePolicy.content_markdown?.min_utf8_bytes) ||
-    !Number.isInteger(noticePolicy.content_markdown?.max_utf8_bytes) ||
+    !isInteger(noticePolicy.content_markdown?.min_utf8_bytes) ||
+    !isInteger(noticePolicy.content_markdown?.max_utf8_bytes) ||
     noticePolicy.content_markdown.min_utf8_bytes < 1 ||
     noticePolicy.content_markdown.max_utf8_bytes < noticePolicy.content_markdown.min_utf8_bytes
   ) {
@@ -184,16 +224,16 @@ export function validateContract(document, label) {
   requirePermissionCatalog(document['x-ryframe-permission-catalog'], label)
 }
 
-async function readOptional(pathname) {
+async function readOptional(pathname: string): Promise<Buffer | null> {
   try {
     return await readFile(pathname)
   } catch (error) {
-    if (error.code === 'ENOENT') return null
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw error
   }
 }
 
-export async function verifyLocalContractState(root) {
+export async function verifyLocalContractState(root: string): Promise<LocalContractState> {
   const sourcePath = path.join(root, 'openapi', 'source.json')
   const openapiPath = path.join(root, 'openapi', 'openapi.json')
   const markerPath = path.join(root, candidateMarkerRelativePath)
@@ -202,7 +242,7 @@ export async function verifyLocalContractState(root) {
     readFile(openapiPath),
     readOptional(markerPath),
   ])
-  const metadata = validateMetadata(JSON.parse(sourceBytes.toString('utf8')))
+  const metadata = validateMetadata(JSON.parse(sourceBytes.toString('utf8')) as unknown)
   const document = parseContract(openapiBytes, 'openapi/openapi.json')
   const canonicalOpenapi = Buffer.from(canonicalJson(document), 'utf8')
   if (!openapiBytes.equals(canonicalOpenapi)) {
@@ -212,7 +252,7 @@ export async function verifyLocalContractState(root) {
   }
 
   if (markerBytes) {
-    const marker = validateCandidateMarker(JSON.parse(markerBytes.toString('utf8')))
+    const marker = validateCandidateMarker(JSON.parse(markerBytes.toString('utf8')) as unknown)
     if (!markerBytes.equals(Buffer.from(canonicalJson(marker), 'utf8'))) {
       throw new Error('openapi/candidate.json 必须使用规范 UTF-8 JSON 格式')
     }
@@ -237,11 +277,15 @@ export async function verifyLocalContractState(root) {
   return { bytes: openapiBytes, document, marker: null, metadata, mode: 'formal' }
 }
 
-export async function writeFormalContract(root, document, source) {
+export async function writeFormalContract(
+  root: string,
+  document: unknown,
+  source: unknown,
+): Promise<SourceMetadata> {
   validateContract(document, '正式 OpenAPI')
   const serializedDocument = canonicalJson(document)
   const metadata = validateMetadata({
-    ...source,
+    ...(source as Fields),
     openapi_version: document.openapi,
     sha256: sha256(serializedDocument),
   })

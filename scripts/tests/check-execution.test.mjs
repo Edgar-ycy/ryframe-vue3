@@ -6,7 +6,7 @@ import promises from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import path from 'node:path'
 import test from 'node:test'
-import { canonicalJson, sha256 } from '../api-contract-state.mjs'
+import { canonicalJson, sha256 } from '../api-contract-state.ts'
 import { parseArguments, runCheck } from '../check.mjs'
 import { consumerFixture } from './consumer-context-fixture.mjs'
 

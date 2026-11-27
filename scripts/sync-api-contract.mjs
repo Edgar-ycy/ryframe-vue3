@@ -11,7 +11,7 @@ import {
   parseContract,
   verifyLocalContractState,
   writeFormalContract,
-} from './api-contract-state.mjs'
+} from './api-contract-state.ts'
 
 import { pathToFileURL } from 'node:url'
 import { loadToolInputs, toolObject } from './tool-inputs.ts'

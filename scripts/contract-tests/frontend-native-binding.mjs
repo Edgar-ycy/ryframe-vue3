@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
-import { readConsumerContext } from '../consumer-context.mjs'
+import { readConsumerContext } from '../consumer-context.ts'
 import { checkApplicationPath } from '../application-config-paths.ts'
 import { toolProcessEnvironment } from '../tool-inputs.ts'
 

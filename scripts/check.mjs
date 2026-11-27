@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { verifyLocalContractState } from './api-contract-state.ts'
-import { readConsumerContext } from './consumer-context.mjs'
+import { readConsumerContext } from './consumer-context.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 

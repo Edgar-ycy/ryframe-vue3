@@ -4,11 +4,14 @@ import test from 'node:test'
 
 import { renderResourceAssets } from '../resource-render/index.ts'
 
+type Resource = Parameters<typeof renderResourceAssets>[0][number]
+
 const resources = await Promise.all(
-  ['post', 'notice'].map(async (name) =>
-    JSON.parse(
-      await readFile(new URL(`./fixtures/resource-render/${name}.json`, import.meta.url), 'utf8'),
-    ),
+  ['post', 'notice'].map(
+    async (name) =>
+      JSON.parse(
+        await readFile(new URL(`./fixtures/resource-render/${name}.json`, import.meta.url), 'utf8'),
+      ) as Resource,
   ),
 )
 

@@ -4,20 +4,29 @@ import test from 'node:test'
 
 import { renderFields } from '../resource-render/fields.ts'
 
+type Resource = Parameters<typeof renderFields>[0]
+
+const names = ['post', 'notice'] as const
 const root = new URL('../../', import.meta.url)
 const fixtures = new Map(
   await Promise.all(
-    ['post', 'notice'].map(async (name) => [
-      name,
-      JSON.parse(
-        await readFile(new URL(`./fixtures/resource-render/${name}.json`, import.meta.url), 'utf8'),
-      ),
-    ]),
+    names.map(
+      async (name) =>
+        [
+          name,
+          JSON.parse(
+            await readFile(
+              new URL(`./fixtures/resource-render/${name}.json`, import.meta.url),
+              'utf8',
+            ),
+          ) as Resource,
+        ] as const,
+    ),
   ),
 )
-const resourceFor = (name) => structuredClone(fixtures.get(name))
+const resourceFor = (name: (typeof names)[number]) => structuredClone(fixtures.get(name)!)
 
-for (const name of ['post', 'notice']) {
+for (const name of names) {
   test(`${name} 字段模块与原生成资产逐文件、逐字节一致`, async () => {
     const files = renderFields(resourceFor(name), '1.3.0')
     const directory = new URL(`src/generated/resources/${name}/`, root)
@@ -37,7 +46,7 @@ for (const name of ['post', 'notice']) {
 
 test('宽模型与大量枚举递归分组，所有生成 TypeScript 文件保持 300 行以内', () => {
   const resource = resourceFor('post')
-  const original = resource.fields.find((field) => field.name === 'name')
+  const original = resource.fields.find((field) => field.name === 'name')!
   resource.name = 'wide'
   resource.pascal_name = 'Wide'
   resource.fields = Array.from({ length: 801 }, (_, index) => ({
@@ -62,14 +71,14 @@ test('宽模型与大量枚举递归分组，所有生成 TypeScript 文件保�
 
 test('拆分时仅提升导入路径，字段文案中的相似文本保持不变', () => {
   const resource = resourceFor('post')
-  const original = resource.fields.find((field) => field.name === 'name')
+  const original = resource.fields.find((field) => field.name === 'name')!
   resource.fields = Array.from({ length: 32 }, (_, index) => ({
     ...structuredClone(original),
     name: `field_${index}`,
     labels: { zh_cn: "来自 from '../文案", en: "Label from '../literal" },
   }))
   const files = renderFields(resource, '1.3.0')
-  assert(files.get('query/part-0.ts').includes("Label from '../literal"))
-  assert(files.get('form/part-0.ts').includes("from '../api'"))
-  assert(files.get('model.ts').includes("from './form'"))
+  assert(files.get('query/part-0.ts')!.includes("Label from '../literal"))
+  assert(files.get('form/part-0.ts')!.includes("from '../api'"))
+  assert(files.get('model.ts')!.includes("from './form'"))
 })

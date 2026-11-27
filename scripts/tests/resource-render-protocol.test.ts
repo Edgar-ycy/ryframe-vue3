@@ -10,9 +10,11 @@ import { renderResourceAssets } from '../resource-render/index.ts'
 import { parseJson } from '../resource-render/json.ts'
 import { maxInputBytes, readRequest, renderRequest } from '../resource-render/protocol.ts'
 
+type Resource = Parameters<typeof renderResourceAssets>[0][number]
+
 const resource = JSON.parse(
   await readFile(new URL('./fixtures/resource-render/post.json', import.meta.url), 'utf8'),
-)
+) as Resource
 const request = () => ({
   format_version: 1,
   generator_version: '1.3.0',
@@ -48,15 +50,16 @@ test('未知字段、缺失字段、旧协议和不支持的模型在返回前�
   ])
     assert.throws(() => renderRequest(JSON.stringify(input)))
   for (const key of Object.keys(request())) {
-    const input = request()
-    delete input[key]
+    const input: Partial<ReturnType<typeof request>> = request()
+    delete input[key as keyof typeof input]
     assert.throws(() => renderRequest(JSON.stringify(input)), /字段/)
   }
   assert.throws(
     () => renderRequest('{"secret":"not-for-diagnostics"'),
-    (error) => {
-      assert(!error.message.includes('not-for-diagnostics'))
-      return /JSON/.test(error.message)
+    (error: unknown) => {
+      const failure = error as Error
+      assert(!failure.message.includes('not-for-diagnostics'))
+      return /JSON/.test(failure.message)
     },
   )
 })
@@ -118,7 +121,7 @@ test('整批冲突、额外参数和非法 JSON 的 CLI 失败没有部分 stdou
     [[], JSON.stringify({ ...request(), resources: [resource, resource] })],
     [['--write'], JSON.stringify(request())],
     [[], '{"password":"must-not-appear"'],
-  ]) {
+  ] as const) {
     const result = spawnSync(process.execPath, [cli, ...args], { input, encoding: 'utf8' })
     assert.ifError(result.error)
     assert.equal(result.status, 2)

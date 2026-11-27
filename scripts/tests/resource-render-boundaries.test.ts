@@ -5,25 +5,26 @@ import { renderFields } from '../resource-render/fields.ts'
 import { renderResourceAssets } from '../resource-render/index.ts'
 import { presentation } from '../resource-render/presentation.ts'
 import { renderTransport } from '../resource-render/transport.ts'
-import { fixture } from './fixtures/resource-render/builders.ts'
+import { fixture, type FixtureResource } from './fixtures/resource-render/builders.ts'
 import {
   dated,
   emptyEnum,
   field,
   importLabels,
   threshold,
-} from './fixtures/resource-render/boundary-ir.mjs'
+} from './fixtures/resource-render/boundary-ir.ts'
 import {
   descriptors,
   execute,
   importsExist,
   lines,
-} from './fixtures/resource-render/boundary-runtime.mjs'
+} from './fixtures/resource-render/boundary-runtime.ts'
 import { commonOrder, order, wideOrder } from './fixtures/resource-render/order-ir.ts'
 
 const version = '1.3.0'
-const assets = (resource) => renderResourceAssets([resource], version)
-const joined = (generated) => generated.map((asset) => asset.content).join('')
+const assets = (resource: FixtureResource) => renderResourceAssets([resource], version)
+const joined = (generated: ReturnType<typeof assets>) =>
+  generated.map((asset) => asset.content).join('')
 
 test('宽模型 8/24/25/64/257/1000 字段完整恰一次、稳定重生成且所有 TS imports 存在', () => {
   for (const count of [8, 24, 25, 64, 257, 1000]) {
@@ -44,7 +45,7 @@ test('宽模型 8/24/25/64/257/1000 字段完整恰一次、稳定重生成且�
     }
     for (const name of ['page.vue', 'registration.ts']) {
       assert.equal(
-        generated.find((a) => a.path.endsWith(`/${name}`)).content,
+        generated.find((a) => a.path.endsWith(`/${name}`))!.content,
         renderTransport(resource, version).get(name),
       )
     }
@@ -100,7 +101,7 @@ test('单 leaf 的 columns/query/form-fields/options 文案及中英文 placehol
   const generated = assets(resource)
   assert.ok(importsExist(generated) > 0)
   for (const suffix of ['columns.ts', 'query.ts', 'form-fields.ts', 'options/status.ts']) {
-    const source = generated.find((a) => a.path.endsWith(`/${suffix}`)).content
+    const source = generated.find((a) => a.path.endsWith(`/${suffix}`))!.content
     assert.ok(
       source.includes(`label: translate("hello from '../path", "import { sample } from '../path")`),
     )
@@ -112,9 +113,9 @@ test('单 leaf 的 columns/query/form-fields/options 文案及中英文 placehol
   for (const [view, query, form] of [
     [zh, `请输入或选择${name.labels.zh_cn}`, `请输入${name.labels.zh_cn}`],
     [en, `Enter or select ${name.labels.en}`, `Enter ${name.labels.en}`],
-  ]) {
-    assert.equal(view.queryFields.find((f) => f.key === 'name').placeholder, query)
-    assert.equal(view.formFields.find((f) => f.key === 'name').placeholder, form)
+  ] as const) {
+    assert.equal(view.queryFields.find((f) => f.key === 'name')!.placeholder, query)
+    assert.equal(view.formFields.find((f) => f.key === 'name')!.placeholder, form)
   }
 })
 
@@ -128,7 +129,7 @@ test('1641 数值枚举和空表单递归分组，保留最后枚举值与全部
   const view = execute(resource, generated)
   descriptors(view, resource)
   assert.equal(view.formFields.length, 0)
-  const options = view.columns.find((f) => f.key === 'status').options
+  const options = view.columns.find((f) => f.key === 'status')!.options!
   assert.deepEqual(
     Array.from(options, (o) => o.value),
     Array.from({ length: 1641 }, (_, i) => String(i))
@@ -160,7 +161,7 @@ test('生成控件的创建专有、更新专有及可编辑状态保持准确�
       Object.assign(item.usage, { create, update })
       const generated = assets(resource)
       const view = execute(resource, generated)
-      const control = view.formFields.find((f) => f.key === name)
+      const control = view.formFields.find((f) => f.key === name)!
       assert.equal(control.kind, kind)
       assert.equal(control.disabledOnEdit === true, create && !update)
       assert.equal(control.editOnly === true, update && !create)
@@ -173,13 +174,13 @@ test('常用类型生成对应控件，JSON 往返及展示保持不变', () => 
   const generated = assets(resource)
   assert.ok(importsExist(generated) > 0)
   const view = execute(resource, generated)
-  assert.equal(view.columns.find((field) => field.key === 'metadata').display, 'json')
+  assert.equal(view.columns.find((field) => field.key === 'metadata')!.display, 'json')
   const record = Object.fromEntries(
     resource.fields.map((f) => [f.name, f.value_type === 'json' ? { count: 2 } : 'text']),
   )
   const form = view.resource.editForm(record)
   assert.equal(form.metadata, JSON.stringify(record.metadata, null, 2))
-  for (const action of ['create', 'update']) {
+  for (const action of ['create', 'update'] as const) {
     assert.deepEqual(
       structuredClone(view.resource[`${action}Input`](form).metadata),
       record.metadata,
@@ -197,7 +198,7 @@ test('DateTime 仅无枚举且列表可见时在紧凑及拆分 fields/page 中�
         assert.equal(text.includes('formatDate'), needed)
         assert.equal(text.includes('formatDate: (value: string) => string'), needed)
         assert.equal(text.includes('format: formatDate'), needed)
-        const page = renderTransport(resource, version).get('page.vue')
+        const page = renderTransport(resource, version).get('page.vue')!
         assert.equal(page.includes('formatLocalizedDate'), needed)
         assert.ok(
           page.includes(
@@ -216,7 +217,7 @@ test('Post/Notice/Device 保持单文件，bootstrap 元数据不改变前端输
       [['fields.ts', presentation(resource, version)]],
     )
   }
-  const resource = order()
+  const resource = order() as FixtureResource & { bootstrap_migration: boolean }
   const first = assets(resource)
   resource.bootstrap_migration = false
   assert.deepEqual(assets(resource), first)

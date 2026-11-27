@@ -1,6 +1,14 @@
+import type { FixtureField, FixtureResource } from './builders.ts'
 import { order, wideOrder } from './order-ir.ts'
 
-export const field = (resource, name) => resource.fields.find((item) => item.name === name)
+type NumericType = Extract<
+  FixtureField['value_type'],
+  'i8' | 'i16' | 'i32' | 'u8' | 'u16' | 'u32' | 'i64' | 'u64' | 'decimal'
+>
+type IndexedFixture = FixtureResource & { indexes: { fields: string[] }[] }
+
+export const field = (resource: FixtureResource, name: string): FixtureField =>
+  resource.fields.find((item) => item.name === name)!
 
 // 仅构造已校验 IR 的定向变体，不承担 TOML/数据库的归一化或有效性判断。
 export function threshold() {
@@ -33,7 +41,7 @@ export function emptyEnum() {
   return resource
 }
 
-export function numeric(type, nullable) {
+export function numeric(type: NumericType, nullable: boolean) {
   const resource = order()
   const status = field(resource, 'status')
   const exact = ['i64', 'u64', 'decimal'].includes(type)
@@ -73,7 +81,7 @@ export function numeric(type, nullable) {
 }
 
 export function globalOrder() {
-  const resource = order()
+  const resource = order() as IndexedFixture
   Object.assign(resource, {
     storage: 'control_row',
     tenant_field: null,
@@ -88,7 +96,7 @@ export function globalOrder() {
   return resource
 }
 
-export function dated(count, visible, enumerated) {
+export function dated(count: number, visible: boolean, enumerated: boolean) {
   const resource = wideOrder(count)
   for (const item of resource.fields.filter((item) => item.value_type === 'date_time')) {
     item.usage.list = visible

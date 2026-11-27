@@ -5,7 +5,7 @@ import { renderResourceAssets } from '../resource-render/index.ts'
 import { renderTransport } from '../resource-render/transport.ts'
 import { field, globalOrder, numeric } from './fixtures/resource-render/boundary-ir.mjs'
 import { execute } from './fixtures/resource-render/boundary-runtime.mjs'
-import { order } from './fixtures/resource-render/order-ir.mjs'
+import { order } from './fixtures/resource-render/order-ir.ts'
 
 const version = '1.3.0'
 const assets = (resource) => renderResourceAssets([resource], version)

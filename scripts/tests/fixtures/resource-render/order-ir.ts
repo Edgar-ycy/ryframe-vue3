@@ -1,8 +1,19 @@
-import { common, wide } from './builders.mjs'
+import { common, wide, type FixtureField, type FixtureResource } from './builders.ts'
+
+type OrderValueType = 'string' | 'i64' | 'i32' | 'date_time'
 
 // 对照后端 tests/fixtures/order.toml、ir/normalize.rs 与 ir/model.rs 的已归一化形状。
 // 这里消费 IR，不解析 TOML、不承担后端输入校验；source_hash 沿用旧测试的显式输入。
-function field(name, type, order, widget, zh, en, usage, changes = {}) {
+function field(
+  name: string,
+  type: OrderValueType,
+  order: number,
+  widget: FixtureField['widget'],
+  zh: string,
+  en: string,
+  usage: readonly (keyof FixtureField['usage'])[],
+  changes: Partial<Pick<FixtureField, 'nullable' | 'default'>> = {},
+): FixtureField {
   const nullable = changes.nullable ?? false
   const wire = name === 'id' ? 'string' : type
   const rust = {
@@ -47,7 +58,7 @@ function field(name, type, order, widget, zh, en, usage, changes = {}) {
   }
 }
 
-export function order() {
+export function order(): FixtureResource {
   const resource = {
     schema_version: 1,
     name: 'order',
@@ -140,7 +151,7 @@ export function order() {
     frontend_extensions: { detail_drawer: false },
     source_path: 'order.toml',
     source_hash: 'test',
-  }
+  } satisfies FixtureResource & Record<string, unknown>
   Object.assign(resource.fields[2].validation, { required: true, min_length: 1, max_length: 100 })
   const status = resource.fields[3]
   status.default = 1
@@ -149,7 +160,7 @@ export function order() {
   return resource
 }
 
-export function wideOrder(count) {
+export function wideOrder(count: number): FixtureResource {
   const resource = order()
   resource.module = 'business'
   const fields = wide(count).fields.filter((item) => item.name.startsWith('value_'))
@@ -163,7 +174,7 @@ export function wideOrder(count) {
   return resource
 }
 
-export function commonOrder() {
+export function commonOrder(): FixtureResource {
   const resource = order()
   resource.module = 'business'
   const names = ['enabled', 'due_on', 'happens_at', 'amount', 'metadata', 'note', 'count']

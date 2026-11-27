@@ -5,12 +5,24 @@ import vm from 'node:vm'
 import ts from 'typescript'
 
 import { renderTransport } from '../resource-render/transport.ts'
-import { order } from './fixtures/resource-render/order-ir.mjs'
+import { order } from './fixtures/resource-render/order-ir.ts'
 
 const generatorVersion = '1.3.0'
 const assetNames = ['api.ts', 'page.vue', 'registration.ts', 'index.ts']
-const fixtures = new Map()
-const goldens = new Map()
+type Resource = ReturnType<typeof order>
+type PageManifest = {
+  pages: { permissionCode: string }[]
+  businessWritePermissions?: string[]
+}
+type RegistrationModule = { exports: { pageManifest?: PageManifest } }
+type RunRegistration = (
+  require: (name: string) => { definePageManifest: (value: PageManifest) => PageManifest },
+  module: RegistrationModule,
+  exports: RegistrationModule['exports'],
+) => void
+
+const fixtures = new Map<string, Resource>()
+const goldens = new Map<string, Map<string, Buffer>>()
 
 // JSON 按后端 model.rs、Post/Notice 清单及 ownership 摘要人工构造；测试不加载后端代码。
 for (const name of ['post', 'notice']) {
@@ -18,35 +30,43 @@ for (const name of ['post', 'notice']) {
     name,
     JSON.parse(
       await readFile(new URL(`./fixtures/resource-render/${name}.json`, import.meta.url), 'utf8'),
-    ),
+    ) as Resource,
   )
   goldens.set(
     name,
     new Map(
       await Promise.all(
-        assetNames.map(async (file) => [
-          file,
-          await readFile(new URL(`../../src/generated/resources/${name}/${file}`, import.meta.url)),
-        ]),
+        assetNames.map(
+          async (file) =>
+            [
+              file,
+              await readFile(
+                new URL(`../../src/generated/resources/${name}/${file}`, import.meta.url),
+              ),
+            ] as const,
+        ),
       ),
     ),
   )
 }
 
-const fixture = (name = 'post') => structuredClone(fixtures.get(name))
-const golden = (name, file) => goldens.get(name).get(file).toString('utf8')
+const fixture = (name = 'post') => structuredClone(fixtures.get(name)!)
+const golden = (name: string, file: string) => goldens.get(name)!.get(file)!.toString('utf8')
 
 test('tenant_data 注册精确三写权限，control_row 不进入业务维护限制', () => {
   const resource = order()
   const { create, update, delete: remove, list } = resource.access.permissions
-  for (const storage of ['tenant_data', 'control_row']) {
+  for (const storage of ['tenant_data', 'control_row'] as const) {
     resource.storage = storage
-    const source = renderTransport(resource, generatorVersion).get('registration.ts')
+    const source = renderTransport(resource, generatorVersion).get('registration.ts')!
     const code = ts.transpileModule(source, {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
     }).outputText
-    const module = { exports: {} }
-    vm.runInThisContext(`(function(require, module, exports) { ${code}\n})`)(
+    const module: RegistrationModule = { exports: {} }
+    const execute = vm.runInThisContext(
+      `(function(require, module, exports) { ${code}\n})`,
+    ) as RunRegistration
+    execute(
       (name) => {
         assert.equal(name, '@/features/pages')
         return { definePageManifest: (value) => value }
@@ -54,7 +74,7 @@ test('tenant_data 注册精确三写权限，control_row 不进入业务维护�
       module,
       module.exports,
     )
-    const manifest = module.exports.pageManifest
+    const manifest = module.exports.pageManifest!
     assert.equal(manifest.pages[0].permissionCode, list)
     if (storage === 'tenant_data') {
       assert.deepEqual(manifest.businessWritePermissions, [create, update, remove])
@@ -62,9 +82,9 @@ test('tenant_data 注册精确三写权限，control_row 不进入业务维护�
   }
 })
 
-function freeze(value) {
+function freeze<Value>(value: Value): Value {
   if (value && typeof value === 'object') {
-    Object.values(value).forEach(freeze)
+    Object.values(value as Record<string, unknown>).forEach(freeze)
     Object.freeze(value)
   }
   return value
@@ -81,7 +101,7 @@ for (const name of ['post', 'notice']) {
       assert.equal(typeof content, 'string')
       assert.ok(content.endsWith('\n'))
       assert.ok(!content.includes('\r'))
-      assert.deepEqual(Buffer.from(content, 'utf8'), goldens.get(name).get(file), file)
+      assert.deepEqual(Buffer.from(content, 'utf8'), goldens.get(name)!.get(file), file)
     }
     assert.equal(JSON.stringify(resource), before)
     assert.deepEqual(renderTransport(resource, generatorVersion), result)
@@ -114,14 +134,16 @@ test('business 资源使用 system operation 域，显式操作名和来源路�
     module: 'business',
     source_path: 'crates/work-orders/.ryframe/resources/work_order.toml',
   })
-  for (const action of Object.keys(resource.api.operations)) {
+  for (const action of Object.keys(
+    resource.api.operations,
+  ) as (keyof typeof resource.api.operations)[]) {
     resource.api.operations[action] = resource.api.operations[action].replace(
       'system_posts',
       'system_work_orders',
     )
   }
   resource.api.operations.create = 'post_system_work_orders_submit'
-  const api = renderTransport(resource, generatorVersion).get('api.ts')
+  const api = renderTransport(resource, generatorVersion).get('api.ts')!
   assert.equal(
     api,
     golden('post', 'api.ts')
@@ -170,11 +192,11 @@ test('仅无枚举的列表 DateTime 字段引入日期格式化，Date 与控�
       'createPostPresentation(translate, formatLocalizedDate)',
       'createPostPresentation(translate)',
     )
-  for (const valueType of ['date_time', 'date', 'string']) {
+  for (const valueType of ['date_time', 'date', 'string'] as const) {
     for (const list of [false, true]) {
       for (const withEnum of [false, true]) {
         const resource = fixture()
-        const field = structuredClone(resource.fields.find((item) => item.name === 'created_at'))
+        const field = structuredClone(resource.fields.find((item) => item.name === 'created_at')!)
         field.value_type = valueType
         field.usage.list = list
         field.widget = withEnum ? 'date_time' : 'text'

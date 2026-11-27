@@ -1,4 +1,4 @@
-import { order, wideOrder } from './order-ir.mjs'
+import { order, wideOrder } from './order-ir.ts'
 
 export const field = (resource, name) => resource.fields.find((item) => item.name === name)
 

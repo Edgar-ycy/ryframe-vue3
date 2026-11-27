@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 import { renderFields } from '../resource-render/fields.ts'
 import { renderTransport } from '../resource-render/transport.ts'
-import { common, empty, fixture, labels, wide } from './fixtures/resource-render/builders.mjs'
+import { common, empty, fixture, labels, wide } from './fixtures/resource-render/builders.ts'
 
 const frontend = fileURLToPath(new URL('../../', import.meta.url))
 const harness = fileURLToPath(new URL('../resource-render/typecheck.mjs', import.meta.url))

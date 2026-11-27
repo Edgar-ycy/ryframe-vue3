@@ -5,7 +5,7 @@ import { renderFields } from '../resource-render/fields.ts'
 import { renderResourceAssets } from '../resource-render/index.ts'
 import { presentation } from '../resource-render/presentation.ts'
 import { renderTransport } from '../resource-render/transport.ts'
-import { fixture } from './fixtures/resource-render/builders.mjs'
+import { fixture } from './fixtures/resource-render/builders.ts'
 import {
   dated,
   emptyEnum,
@@ -19,7 +19,7 @@ import {
   importsExist,
   lines,
 } from './fixtures/resource-render/boundary-runtime.mjs'
-import { commonOrder, order, wideOrder } from './fixtures/resource-render/order-ir.mjs'
+import { commonOrder, order, wideOrder } from './fixtures/resource-render/order-ir.ts'
 
 const version = '1.3.0'
 const assets = (resource) => renderResourceAssets([resource], version)

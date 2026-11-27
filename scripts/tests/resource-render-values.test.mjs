@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import { renderResourceAssets } from '../resource-render/index.ts'
 import { formType } from '../resource-render/values.ts'
-import { common } from './fixtures/resource-render/builders.mjs'
+import { common } from './fixtures/resource-render/builders.ts'
 import { execute } from './fixtures/resource-render/boundary-runtime.mjs'
 
 const view = (resource) => execute(resource, renderResourceAssets([resource], '1.3.0'))

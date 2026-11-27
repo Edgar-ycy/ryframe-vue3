@@ -3,21 +3,31 @@ import { EventEmitter } from 'node:events'
 import test from 'node:test'
 import { requestCredentials } from '../browser-credential-client.ts'
 
-function transport(status, body) {
+type Transport = NonNullable<Parameters<typeof requestCredentials>[1]>
+type Response = Parameters<Parameters<Transport>[2]>[0]
+type Request = ReturnType<Transport>
+
+function transport(status: number, body: string): Transport {
   return (_url, options, callback) => {
-    assert.equal(options.headers.accept, 'application/json')
-    const response = new EventEmitter()
-    response.statusCode = status
-    response.setEncoding = () => undefined
-    const request = new EventEmitter()
-    request.setTimeout = () => undefined
-    request.destroy = (error) => request.emit('error', error)
+    const headers = options.headers
+    assert.ok(headers && 'accept' in headers)
+    assert.equal(headers.accept, 'application/json')
+    const setEncoding: (encoding: BufferEncoding) => void = () => undefined
+    const response = Object.assign(new EventEmitter(), { statusCode: status, setEncoding })
+    const events = new EventEmitter()
+    const setTimeout: (delay: number, listener?: () => void) => void = () => undefined
+    const request = Object.assign(events, {
+      setTimeout,
+      destroy: (error?: Error): unknown => events.emit('error', error),
+    })
+    const responsePort: Pick<typeof response, 'statusCode' | 'setEncoding' | 'on'> = response
+    const requestPort: Pick<typeof request, 'setTimeout' | 'on' | 'destroy'> = request
     queueMicrotask(() => {
-      callback(response)
+      callback(responsePort as Response)
       response.emit('data', body)
       response.emit('end')
     })
-    return request
+    return requestPort as Request
   }
 }
 

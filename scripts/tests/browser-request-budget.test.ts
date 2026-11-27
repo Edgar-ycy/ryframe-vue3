@@ -17,10 +17,10 @@ function fixture(capacity = 4) {
   return {
     budget,
     now: () => current,
-    advance: (amount) => {
+    advance: (amount: number) => {
       current += amount
     },
-    onSleep: (callback) => {
+    onSleep: (callback: () => void) => {
       onSleep = callback
     },
   }

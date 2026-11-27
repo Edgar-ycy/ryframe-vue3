@@ -2,28 +2,31 @@ import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { promisify } from 'node:util'
 import { createLoginBudget, fixedClientAddress } from '../browser-login-budget.ts'
+import type { LoginLedger } from '../browser-login-budget-model.ts'
 
 const identity = { tenantId: 'system', username: 'admin' }
 const address = '198.18.1.2'
 
-function fixture(t) {
+type LoginOptions = Parameters<typeof createLoginBudget>[0]
+
+function fixture(t: TestContext) {
   const base = resolve('.local-tests/node-unit')
   mkdirSync(base, { recursive: true })
   const directory = mkdtempSync(join(base, 'login-budget-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const statePath = join(directory, 'budget.json')
   let current = 1000
-  const waits = []
+  const waits: number[] = []
   const options = {
     statePath,
     scope: 'login-test',
     capacity: 5,
     windowMs: 60_000,
     now: () => current,
-    sleep: async (delay) => {
+    sleep: async (delay: number) => {
       waits.push(delay)
       current += delay
     },
@@ -39,8 +42,8 @@ function fixture(t) {
     options,
     statePath,
     waits,
-    read: () => JSON.parse(readFileSync(statePath, 'utf8')),
-    advance: (delay) => {
+    read: () => JSON.parse(readFileSync(statePath, 'utf8')) as LoginLedger,
+    advance: (delay: number) => {
       current += delay
     },
   }
@@ -166,7 +169,8 @@ test('账本拒绝 scope、容量和窗口来源变化，失败后保留原始�
     )
     assert.equal(readFileSync(value.statePath, 'utf8'), original)
   }
-  assert.throws(() => createLoginBudget({ ...value.options, statePath: undefined }), /显式/u)
+  const missingPath: Partial<LoginOptions> = { ...value.options, statePath: undefined }
+  assert.throws(() => createLoginBudget(missingPath as LoginOptions), /显式/u)
   assert.throws(() => createLoginBudget({ ...value.options, capacity: NaN }), /配置/u)
   assert.throws(() => createLoginBudget({ ...value.options, windowMs: 0 }), /配置/u)
 })

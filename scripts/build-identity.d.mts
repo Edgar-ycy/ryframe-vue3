@@ -1,4 +1,4 @@
-import type { ConfigurationFile } from './application-config.mjs'
+import type { ConfigurationFile } from './application-config.ts'
 
 export const identitySourcePath: '.local-tests/build/source.json'
 export interface BuildIdentity {

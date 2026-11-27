@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
-import { loadApplicationConfig } from '../application-config.mjs'
+import { loadApplicationConfig } from '../application-config.ts'
 import { child, defaults, fixture, hash, toml, snapshot } from './application-config-fixture.mjs'
 
 test('三环境精确选择与公开投影、来源字节摘要', (t) => {

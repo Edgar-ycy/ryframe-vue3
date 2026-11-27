@@ -25,6 +25,7 @@ function frontendProduct(relative: string): boolean {
   if (
     [
       'scripts/application-config.mjs',
+      'scripts/application-config.ts',
       'scripts/application-config-files.mjs',
       'scripts/application-config-files.ts',
       'scripts/application-config-paths.mjs',

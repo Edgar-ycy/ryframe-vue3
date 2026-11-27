@@ -8,7 +8,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
 const repository = fileURLToPath(new URL('../..', import.meta.url))
-const loader = new URL('../application-config.mjs', import.meta.url).href
+const loader = new URL('../application-config.ts', import.meta.url).href
 export const defaults = {
   api_origin: '',
   server: { host: 'localhost', port: 5173, proxy_target: 'http://localhost:8080' },

@@ -15,7 +15,7 @@ export function buildEnvironment(root) {
   }
 }
 
-export function fixture(t) {
+export function fixture(t, { loader = 'application-config.ts' } = {}) {
   const local = path.resolve('.local-tests/node-unit')
   mkdirSync(local, { recursive: true })
   const root = mkdtempSync(path.join(local, 'restore-build-'))
@@ -42,12 +42,13 @@ export function fixture(t) {
   for (const environment of ['dev', 'test', 'prod']) {
     writeFileSync(path.join(root, `config/app.${environment}.toml`), '# 使用公共默认值\n')
   }
-  for (const file of [
+  const layout = [
     'vite.config.ts',
-    'scripts/application-config.mjs',
     'scripts/frontend-tool-config.mjs',
     'scripts/build-identity.mjs',
-  ]) {
+  ]
+  if (loader) layout.push(`scripts/${loader}`)
+  for (const file of layout) {
     writeFileSync(path.join(root, file), 'export const fixture = true\n')
   }
   git('add', '.')

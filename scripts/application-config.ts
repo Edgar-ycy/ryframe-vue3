@@ -6,22 +6,42 @@ import { normalizeApiOrigin } from '../src/shared/config/apiEndpoint.ts'
 import { parseApplicationToml } from './application-config-toml.ts'
 import { applicationDirectory, checkApplicationPath } from './application-config-paths.ts'
 
-const environments = ['dev', 'test', 'prod']
-const own = (value, key) => Object.hasOwn(value, key)
-const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
-const normalizedPath = (value) => value.replaceAll('\\', '/')
+export interface ConfigurationFile {
+  path: string
+  sha256: string
+}
 
-function failure(stage, file, reason) {
+export interface ApplicationConfiguration {
+  environment: 'dev' | 'test' | 'prod'
+  publicConfig: { apiOrigin: string }
+  server: { host: string; port: number; proxyTarget: string }
+  files: ConfigurationFile[]
+}
+
+type ConfigurationInput = { path: string; bytes: Buffer; label: string }
+type ServerDocument = { host?: string; port?: number; proxy_target?: string }
+type ConfigurationDocument = { api_origin?: string; server?: ServerDocument }
+type CompleteConfiguration = { api_origin: string; server: Required<ServerDocument> }
+
+const own = (value: object, key: string) => Object.hasOwn(value, key)
+const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+const normalizedPath = (value: string) => value.replaceAll('\\', '/')
+
+function failure(
+  stage: '读取' | '解码' | '字段校验' | '来源核对',
+  file: string,
+  reason: string,
+): Error {
   return new Error(`公开配置${stage}失败：${file}；${reason}；请修正所选公开 TOML 配置`)
 }
 
-function ioFailure(file, error) {
+function ioFailure(file: string, error: NodeJS.ErrnoException): Error {
   const repair =
     error.code === 'ENOENT' ? '请创建所选环境文件或修正配置目录' : '请检查文件及访问权限'
   return failure('读取', file, `IO ${error.code ?? error.name ?? 'UNKNOWN'}，${repair}`)
 }
 
-function sourceName(root, file) {
+function sourceName(root: string, file: string): string {
   const relative = path.relative(root, file)
   return normalizedPath(
     relative &&
@@ -33,24 +53,28 @@ function sourceName(root, file) {
   )
 }
 
-function readInputs(root, directory, environment) {
+function readInputs(
+  root: string,
+  directory: string,
+  environment: ApplicationConfiguration['environment'],
+): ConfigurationInput[] {
   return ['app.toml', `app.${environment}.toml`].flatMap((name, index) => {
     const raw = `${directory}${path.sep}${name}`
     const label = `${normalizedPath(raw)} (APP_ENV=${environment})`
     const file = checkApplicationPath(raw, { optional: index === 0, label })
     if (file === undefined) return []
-    let bytes
+    let bytes: Buffer
     try {
       bytes = fs.readFileSync(file)
     } catch (error) {
-      throw ioFailure(label, error)
+      throw ioFailure(label, error as NodeJS.ErrnoException)
     }
     return [{ path: sourceName(root, file), bytes, label }]
   })
 }
 
-function parseDocument(input) {
-  let source
+function parseDocument(input: ConfigurationInput) {
+  let source: string
   try {
     source = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(input.bytes)
   } catch {
@@ -59,7 +83,12 @@ function parseDocument(input) {
   return parseApplicationToml(source, input.label)
 }
 
-function object(value, keys, label, field) {
+function object(
+  value: unknown,
+  keys: readonly string[],
+  label: string,
+  field: 'root' | 'server',
+): asserts value is Record<string, unknown> {
   if (
     !value ||
     typeof value !== 'object' ||
@@ -73,7 +102,12 @@ function object(value, keys, label, field) {
   }
 }
 
-function origin(value, label, field, emptyAllowed) {
+function origin(
+  value: unknown,
+  label: string,
+  field: 'api_origin' | 'server.proxy_target',
+  emptyAllowed: boolean,
+): string {
   if (typeof value !== 'string' || (!emptyAllowed && !value.trim())) {
     throw failure('字段校验', label, `${field} 必须为${emptyAllowed ? '' : '非空'}字符串 origin`)
   }
@@ -85,12 +119,20 @@ function origin(value, label, field, emptyAllowed) {
   }
 }
 
-function validate(document, label, complete = false) {
+function validate(document: unknown, label: string): asserts document is ConfigurationDocument
+function validate(
+  document: unknown,
+  label: string,
+  complete: true,
+): asserts document is CompleteConfiguration
+function validate(document: unknown, label: string, complete = false): void {
   object(document, ['api_origin', 'server'], label, 'root')
   if (own(document, 'api_origin')) origin(document.api_origin, label, 'api_origin', true)
+  let server: Record<string, unknown> | undefined
   if (own(document, 'server')) {
-    const server = document.server
-    object(server, ['host', 'port', 'proxy_target'], label, 'server')
+    const section = document.server
+    object(section, ['host', 'port', 'proxy_target'], label, 'server')
+    server = section
     if (
       own(server, 'host') &&
       (typeof server.host !== 'string' || !server.host.trim() || /\p{Cc}/u.test(server.host))
@@ -99,7 +141,10 @@ function validate(document, label, complete = false) {
     }
     if (
       own(server, 'port') &&
-      (!Number.isInteger(server.port) || server.port < 1 || server.port > 65535)
+      (typeof server.port !== 'number' ||
+        !Number.isInteger(server.port) ||
+        server.port < 1 ||
+        server.port > 65535)
     ) {
       throw failure('字段校验', label, 'server.port 必须为 1 到 65535 的整数')
     }
@@ -110,17 +155,22 @@ function validate(document, label, complete = false) {
   if (
     complete &&
     (!own(document, 'api_origin') ||
-      !own(document, 'server') ||
-      ['host', 'port', 'proxy_target'].some((key) => !own(document.server, key)))
+      !server ||
+      !own(server, 'host') ||
+      !own(server, 'port') ||
+      !own(server, 'proxy_target'))
   ) {
     throw failure('字段校验', label, '缺少 api_origin 或 server.host/port/proxy_target 必需字段')
   }
 }
 
 export function loadApplicationConfig(
-  root,
-  { environment = process.env.APP_ENV ?? 'dev', directory } = {},
-) {
+  root: string,
+  {
+    environment = process.env.APP_ENV ?? 'dev',
+    directory,
+  }: { environment?: string; directory?: string } = {},
+): ApplicationConfiguration {
   if (
     typeof root !== 'string' ||
     !root ||
@@ -130,13 +180,13 @@ export function loadApplicationConfig(
   ) {
     throw new Error('公开配置目录必须为非空路径且不含 NUL、CR 或 LF')
   }
-  if (!environments.includes(environment)) {
+  if (environment !== 'dev' && environment !== 'test' && environment !== 'prod') {
     throw new Error('公开配置 APP_ENV 仅允许精确 dev/test/prod；请修正环境选择')
   }
   const selectedDirectory = applicationDirectory(root, directory, environment)
   const absoluteRoot = path.resolve(root)
   const before = readInputs(absoluteRoot, selectedDirectory, environment)
-  let merged = {}
+  let merged: ConfigurationDocument = {}
   for (const input of before) {
     const document = parseDocument(input)
     validate(document, input.label)

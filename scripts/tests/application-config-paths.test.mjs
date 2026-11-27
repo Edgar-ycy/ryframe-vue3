@@ -6,7 +6,7 @@ import process from 'node:process'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { checkApplicationPath, createWindowsAttributeCheck } from '../application-config-paths.ts'
-import { loadApplicationConfig } from '../application-config.mjs'
+import { loadApplicationConfig } from '../application-config.ts'
 
 const repository = fileURLToPath(new URL('../..', import.meta.url))
 

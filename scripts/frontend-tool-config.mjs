@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { loadApplicationConfig } from './application-config.mjs'
+import { loadApplicationConfig } from './application-config.ts'
 import { applicationDirectory } from './application-config-paths.ts'
 import {
   configurationSourcePath,

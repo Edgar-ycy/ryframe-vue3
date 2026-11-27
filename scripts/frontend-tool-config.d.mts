@@ -1,4 +1,4 @@
-import type { ApplicationConfiguration, ConfigurationFile } from './application-config.mjs'
+import type { ApplicationConfiguration, ConfigurationFile } from './application-config.ts'
 
 export function loadFrontendToolConfig(root: string): {
   directory: string

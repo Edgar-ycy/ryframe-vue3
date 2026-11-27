@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { TomlError } from 'smol-toml'
-import { loadApplicationConfig } from '../application-config.mjs'
+import { loadApplicationConfig } from '../application-config.ts'
 import { applicationTomlError, parseApplicationToml } from '../application-config-toml.ts'
 import { defaults, fixture, hash, json } from './application-config-fixture.mjs'
 

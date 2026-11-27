@@ -15,7 +15,7 @@ import {
 
 import { pathToFileURL } from 'node:url'
 import { loadToolInputs, toolObject } from './tool-inputs.mjs'
-import { optionalManagedFile } from './application-config-files.mjs'
+import { optionalManagedFile } from './application-config-files.ts'
 
 const execFileAsync = promisify(execFile)
 

@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { readConsumerContext } from '../consumer-context.mjs'
-import { fileHash } from '../application-config-files.mjs'
+import { fileHash } from '../application-config-files.ts'
 import { receiptBinding } from '../contract-tests/frontend-native-binding.mjs'
 import { consumerFixture, sentinel } from './consumer-context-fixture.mjs'
 

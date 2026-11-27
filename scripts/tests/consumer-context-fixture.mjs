@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileHash } from '../application-config-files.mjs'
+import { fileHash } from '../application-config-files.ts'
 
 export const sentinel = 'PRIVATE-CONSUMER-CONTEXT-SENTINEL'
 

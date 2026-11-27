@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { readManagedJson, unchangedManagedJson } from './application-config-files.mjs'
+import { readManagedJson, unchangedManagedJson } from './application-config-files.ts'
 
 const inputs = ['config/tools.json', '.local-tests/frontend-tools.json']
 const fields = new Set(['application_config_dir', 'api_contract', 'real_browser', 'browser_smoke'])

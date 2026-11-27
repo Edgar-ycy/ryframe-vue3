@@ -57,7 +57,7 @@ test('实际 Vite define、产物与身份元信息隔离旧 VITE/env，APP_ENV 
     'scripts/application-config.mjs',
     'scripts/application-config-toml.ts',
     'scripts/application-config-paths.ts',
-    'scripts/application-config-files.mjs',
+    'scripts/application-config-files.ts',
     'scripts/build-identity.mjs',
     'scripts/resource-render/json.ts',
     'src/shared/config/apiEndpoint.ts',

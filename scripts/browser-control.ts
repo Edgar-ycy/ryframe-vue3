@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { readManagedJson } from './application-config-files.mjs'
+import { readManagedJson } from './application-config-files.ts'
 import { checkApplicationPath } from './application-config-paths.ts'
 import { loadToolInputs, toolObject } from './tool-inputs.mjs'
 

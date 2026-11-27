@@ -3,7 +3,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { checkApplicationPath } from './application-config-paths.ts'
-import { readManagedJson, unchangedManagedJson } from './application-config-files.mjs'
+import { readManagedJson, unchangedManagedJson } from './application-config-files.ts'
 
 export const identitySourcePath = '.local-tests/build/source.json'
 const label = `构建身份 ${identitySourcePath}`

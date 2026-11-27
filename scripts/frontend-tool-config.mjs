@@ -6,7 +6,7 @@ import {
   configurationSourcePath,
   readManagedJson,
   unchangedManagedJson,
-} from './application-config-files.mjs'
+} from './application-config-files.ts'
 
 const inputs = ['config/tools.json', '.local-tests/frontend-tools.json']
 

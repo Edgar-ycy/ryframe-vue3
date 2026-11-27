@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { checkApplicationPath } from './application-config-paths.ts'
-import { fileHash, optionalManagedFile, readManagedJson } from './application-config-files.mjs'
+import { fileHash, optionalManagedFile, readManagedJson } from './application-config-files.ts'
 import { createHash } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 

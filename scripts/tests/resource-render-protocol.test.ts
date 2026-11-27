@@ -21,7 +21,7 @@ const request = () => ({
   aggregate: false,
   resources: [resource],
 })
-const cli = fileURLToPath(new URL('../resource-render/cli.mjs', import.meta.url))
+const cli = fileURLToPath(new URL('../resource-render/cli.ts', import.meta.url))
 
 test('私有协议绑定版本并返回完整确定性资产，不改写输入', () => {
   const input = request()

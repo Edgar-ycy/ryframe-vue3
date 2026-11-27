@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 
-import { loadSmokeBrowserConfiguration } from './scripts/smoke-browser-configuration.mjs'
+import { loadSmokeBrowserConfiguration } from './scripts/smoke-browser-configuration.ts'
 const { serverMode, channel, attempt: artifactAttempt } = loadSmokeBrowserConfiguration()
 const port = 4173
 const serverCommand =

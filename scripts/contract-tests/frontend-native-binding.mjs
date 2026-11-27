@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { readConsumerContext } from '../consumer-context.mjs'
-import { checkApplicationPath } from '../application-config-paths.mjs'
+import { checkApplicationPath } from '../application-config-paths.ts'
 import { toolProcessEnvironment } from '../tool-inputs.mjs'
 
 const limit = 16 * 1024 * 1024

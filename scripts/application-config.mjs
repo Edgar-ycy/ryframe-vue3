@@ -4,7 +4,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { normalizeApiOrigin } from '../src/shared/config/apiEndpoint.ts'
 import { parseApplicationToml } from './application-config-toml.ts'
-import { applicationDirectory, checkApplicationPath } from './application-config-paths.mjs'
+import { applicationDirectory, checkApplicationPath } from './application-config-paths.ts'
 
 const environments = ['dev', 'test', 'prod']
 const own = (value, key) => Object.hasOwn(value, key)

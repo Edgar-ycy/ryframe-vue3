@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { loadApplicationConfig } from './application-config.mjs'
-import { applicationDirectory } from './application-config-paths.mjs'
+import { applicationDirectory } from './application-config-paths.ts'
 import {
   configurationSourcePath,
   readManagedJson,

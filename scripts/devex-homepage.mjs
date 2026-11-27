@@ -6,7 +6,7 @@ import { chromium, expect } from '@playwright/test'
 import { selectLoginTenant } from '../tests/browser-real/login-tenant.ts'
 import { isolatedOrigin, isIsolatedRequest } from '../tests/browser-real/network.ts'
 import { captureSourceInventory, exactObject, localSourceFile } from './build-source-inventory.ts'
-import { checkApplicationPath } from './application-config-paths.mjs'
+import { checkApplicationPath } from './application-config-paths.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const kind = 'ryframe-devex-homepage'

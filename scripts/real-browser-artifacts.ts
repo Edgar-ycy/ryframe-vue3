@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { checkApplicationPath } from './application-config-paths.mjs'
+import { checkApplicationPath } from './application-config-paths.ts'
 import { readBrowserControl } from './browser-control.ts'
 import type { RealBrowserEnvironment } from './real-browser-environment.mjs'
 

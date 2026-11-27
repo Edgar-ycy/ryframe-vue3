@@ -8,7 +8,7 @@ import {
   inspectRestoreRuntimeReceipt,
   restoreRuntimeBinding,
   verifyRestoreRuntimeReceipt,
-} from './restore-runtime-receipt.mjs'
+} from './restore-runtime-receipt.ts'
 import { parseXtaskJsonReceipt } from './xtask-receipt.ts'
 import { invokeWorkerTool } from './worker-tool.mjs'
 

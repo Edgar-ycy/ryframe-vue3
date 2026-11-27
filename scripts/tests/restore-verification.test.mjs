@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { sha256 } from '../build-source-inventory.ts'
-import { restoreRuntimeBinding } from '../restore-runtime-receipt.mjs'
+import { restoreRuntimeBinding } from '../restore-runtime-receipt.ts'
 import { evidenceFile, verifiedCheckout, verifyRuntime } from '../restore-verification.mjs'
 import {
   b0BuildSources,

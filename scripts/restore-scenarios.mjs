@@ -2,7 +2,7 @@ import path from 'node:path'
 import { sha256 } from './build-source-inventory.ts'
 import { verifyRestoreDatasetAuthority } from './restore-dataset.mjs'
 import { restoreProofBindings } from './restore-proof.mjs'
-import { inspectRestoreRuntimeReceipt, restoreRuntimeBinding } from './restore-runtime-receipt.mjs'
+import { inspectRestoreRuntimeReceipt, restoreRuntimeBinding } from './restore-runtime-receipt.ts'
 import { evidenceDirectory, evidenceFile, verifiedCheckout } from './restore-verification.mjs'
 
 export const restoreSpecs = [

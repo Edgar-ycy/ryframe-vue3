@@ -13,7 +13,7 @@ import {
   verifyRestoreDatasetAuthority,
   type RestoreDatasetAuthorityRecord,
 } from './restore-dataset.mjs'
-import { restoreRuntimeBinding } from './restore-runtime-receipt.mjs'
+import { restoreRuntimeBinding } from './restore-runtime-receipt.ts'
 import {
   evidenceDirectory,
   evidenceFile,

@@ -5,7 +5,7 @@ import {
   isRestoreIdentifier,
   restoreRuntimeBinding,
   verifyRestoreRuntimeReceipt,
-} from './restore-runtime-receipt.mjs'
+} from './restore-runtime-receipt.ts'
 
 export const requiredScenarios = [
   'login',

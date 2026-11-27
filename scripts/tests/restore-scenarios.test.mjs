@@ -277,7 +277,7 @@ test('真实浏览器配置先完成恢复选择，再创建报告目录', async
   const directory = source.indexOf('mkdirSync(directory')
   assert.ok(selection >= 0 && selection < report && report < directory)
   assert.doesNotMatch(source, /process\.env\.(RYFRAME_|PLAYWRIGHT_CHANNEL)/u)
-  assert.match(source, /if \(restore\.reporter\)[\s\S]+restore-reporter\.mjs/u)
+  assert.match(source, /if \(restore\.reporter\)[\s\S]+restore-reporter\.ts/u)
   assert.match(source, /environment\.restore \? bindWorkerTool\(environment\.workerTool\)/u)
   assert.match(source, /metadata: restore\.worker/u)
   assert.match(source, /actionTimeout: 15_000/u)

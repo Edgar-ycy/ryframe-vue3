@@ -1,16 +1,63 @@
 import { isAbsolute } from 'node:path'
-import { isDeepStrictEqual } from 'node:util'
-import { compareSourcePaths, sha256 } from './build-source-inventory.ts'
-import { validateSourceDomains } from './build-source-domains.ts'
+import { exactObject, hex as validHex, sha256 } from './build-source-inventory.ts'
+import { verifyBackendBuild, verifyFrontendBuild } from './restore-runtime-build-receipt.ts'
 import {
-  validateBackendBuildSources,
-  validateFrontendBuildSources,
-} from './build-receipt-schema.ts'
-import { endpointPort, restoreRuntimeBinding } from './restore-runtime-binding.ts'
+  endpointPort,
+  restoreRuntimeBinding as bindRestoreRuntime,
+} from './restore-runtime-binding.ts'
 import { isResourceScopeId } from './resource-scope.ts'
-import { isB0Authority } from './restore-b0-adapter.ts'
 
-export { restoreRuntimeBinding }
+export interface RestoreRuntimeExpectation {
+  authority: RestoreRuntimeAuthority
+  comparisonArm: 'b0' | 'b1'
+  builds: {
+    backend: RestoreDocumentDescriptor
+    frontend: RestoreDocumentDescriptor
+  }
+  roots: {
+    execution_backend: string
+    frontend: string
+    source_backend: string
+  }
+}
+
+export interface RestoreDocumentDescriptor {
+  bytes: number
+  path: string
+  sha256: string
+}
+
+export interface RestoreRuntimeAuthority {
+  api_endpoint: string
+  backend_adapter_contract: string | null
+  backend_execution_sha: string
+  backend_product_sha: string
+  backup_id: string
+  backup_source_sha: string
+  data_verified_at: string
+  format_version: 2
+  frontend_endpoint: string
+  frontend_sha: string
+  kind: 'restore-runtime-authority'
+  plan_hash: string
+  restore_id: string
+  scope_id: string
+  worker_endpoint: string
+}
+
+export const restoreRuntimeBinding = bindRestoreRuntime as (input: {
+  frontendEndpoint: string
+  manifest: Record<string, unknown>
+  record: Record<string, unknown>
+  targetPlanBytes: Uint8Array
+}) => Readonly<RestoreRuntimeExpectation>
+
+type ReceiptInput = {
+  bindingsBytes: Uint8Array
+  bytes: Uint8Array
+  expected: RestoreRuntimeExpectation
+}
+type ReceiptResult = Readonly<{ digest: string; receipt: Record<string, unknown> }>
 
 const runtimeFields = [
   'format_version',
@@ -23,7 +70,7 @@ const runtimeFields = [
   'backend',
   'frontend',
   'processes',
-]
+] as const
 const restoreFields = ['id', 'backup_id', 'plan_hash', 'scope_id', 'data_verified_at']
 const pathFields = [
   'backend_product_root',
@@ -34,7 +81,7 @@ const pathFields = [
   'backend_build',
   'frontend_build',
   'launch',
-]
+] as const
 const digestFields = ['bindings', 'backend_build', 'frontend_build', 'launch']
 const sourceFields = [
   'backup_source_sha',
@@ -42,29 +89,13 @@ const sourceFields = [
   'backend_execution_sha',
   'backend_adapter_contract',
   'frontend_sha',
-]
+] as const
 const endpointFields = ['api', 'worker', 'frontend']
 const processFields = ['receipt_path', 'receipt_sha256', 'identity']
 const identityFields = ['pid', 'started', 'executable']
-const artifactFields = ['executable', 'command', 'bytes', 'sha256']
-const frontendFileFields = ['path', 'bytes', 'sha256']
-const legacyB0Frontend = {
-  kind: 'restore-legacy-b0-frontend-build',
-  contract: 'legacy-stable-readiness-b0-frontend-v1',
-  frontendTree: '52fed4e1321ab4b4c04839a3a165c6bd1645e4b6',
-}
+const processRoles = ['api', 'worker', 'frontend'] as const
 
-function exactObject(value, fields, message) {
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    Object.keys(value).sort().join('\0') !== [...fields].sort().join('\0')
-  )
-    throw new Error(message)
-}
-
-function parseEvidence(bytes) {
+function parseEvidence(bytes: unknown) {
   if (
     !(bytes instanceof Uint8Array) ||
     bytes.byteLength === 0 ||
@@ -72,7 +103,7 @@ function parseEvidence(bytes) {
   )
     throw new Error('运行产物收据缺失或超过 16 MiB')
   try {
-    const receipt = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    const receipt: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
     exactObject(receipt, runtimeFields, '运行产物收据字段缺失或包含未登记内容')
     return receipt
   } catch (error) {
@@ -81,11 +112,7 @@ function parseEvidence(bytes) {
   }
 }
 
-function validHex(value, size) {
-  return typeof value === 'string' && new RegExp(`^[a-f0-9]{${size}}$`, 'u').test(value)
-}
-
-export function isRestoreIdentifier(value) {
+export function isRestoreIdentifier(value: unknown): value is string {
   return (
     typeof value === 'string' &&
     value.length >= 1 &&
@@ -96,7 +123,7 @@ export function isRestoreIdentifier(value) {
 
 export { isResourceScopeId }
 
-function validInstant(value) {
+function validInstant(value: unknown): boolean {
   return (
     typeof value === 'string' &&
     /(?:Z|[+-][0-9]{2}:[0-9]{2})$/u.test(value) &&
@@ -104,109 +131,7 @@ function validInstant(value) {
   )
 }
 
-function verifyBackendBuild(receipt, expectedSha) {
-  exactObject(
-    receipt,
-    ['format_version', 'kind', 'sources', 'build', 'artifacts'],
-    '运行产物收据内嵌后端构建字段无效',
-  )
-  validateBackendBuildSources(receipt, expectedSha)
-  if (
-    receipt.format_version !== 2 ||
-    receipt.kind !== 'restore-backend-build' ||
-    !receipt.sources.full.source.snapshot.clean
-  )
-    throw new Error('运行产物收据内嵌后端构建字段无效')
-  exactObject(receipt.artifacts, ['api', 'worker'], '运行产物收据后端产物集合无效')
-  for (const role of ['api', 'worker']) {
-    const artifact = receipt.artifacts[role]
-    exactObject(artifact, artifactFields, `运行产物收据的 ${role} 构建产物字段无效`)
-    if (
-      typeof artifact.executable !== 'string' ||
-      !isAbsolute(artifact.executable) ||
-      !Array.isArray(artifact.command) ||
-      !Number.isInteger(artifact.bytes) ||
-      artifact.bytes < 0 ||
-      !validHex(artifact.sha256, 64)
-    )
-      throw new Error(`运行产物收据的 ${role} 构建产物无效`)
-  }
-}
-
-function validFrontendPath(value) {
-  return (
-    typeof value === 'string' &&
-    Boolean(value) &&
-    !value.startsWith('/') &&
-    !value.includes('\\') &&
-    value.split('/').every((part) => part && part !== '.' && part !== '..')
-  )
-}
-
-function verifyLegacyB0FrontendBuild(receipt, { authority, comparisonArm }) {
-  // 工具链和旧构建配置的实际文件由原生核验器核对。
-  const message = '运行产物收据内嵌 B0 前端构建没有绑定原基线'
-  exactObject(receipt, ['format_version', 'kind', 'adapter', 'sources', 'build', 'files'], message)
-  const { adapter, build } = receipt
-  exactObject(adapter, ['contract', 'sources', 'program'], message)
-  exactObject(build, ['command', 'mode', 'toolchain', 'configuration', 'identity'], message)
-  const { toolchain, configuration, identity } = build
-  exactObject(toolchain, ['node', 'corepack', 'pnpm', 'vite'], message)
-  exactObject(configuration, ['api_origin', 'frontend_tree', 'inputs', 'dependency_state'], message)
-  exactObject(identity, ['frontend_commit', 'source_file'], message)
-  if (
-    comparisonArm !== 'b0' ||
-    !isB0Authority(authority) ||
-    receipt.format_version !== 1 ||
-    adapter.contract !== legacyB0Frontend.contract ||
-    !isDeepStrictEqual(build.command, ['corepack', 'pnpm', 'build']) ||
-    build.mode !== 'production' ||
-    toolchain.node?.version !== 'v24.15.0' ||
-    toolchain.pnpm?.version !== '11.20.0' ||
-    configuration.api_origin !== 'same-origin' ||
-    configuration.frontend_tree !== legacyB0Frontend.frontendTree ||
-    identity.frontend_commit !== authority.frontend_sha ||
-    identity.source_file !== null
-  )
-    throw new Error(message)
-  const { full } = validateSourceDomains(receipt.sources)
-  if (
-    full.source.snapshot.head !== authority.frontend_sha ||
-    !full.source.snapshot.clean ||
-    full.source.snapshot.files.length !== 0
-  )
-    throw new Error(message)
-}
-
-function verifyFrontendBuild(receipt, expected) {
-  const legacy = receipt?.kind === legacyB0Frontend.kind
-  const message = '运行产物收据内嵌前端构建字段无效'
-  if (legacy) {
-    verifyLegacyB0FrontendBuild(receipt, expected)
-  } else {
-    exactObject(receipt, ['format_version', 'kind', 'sources', 'build', 'files'], message)
-    validateFrontendBuildSources(receipt, expected.authority.frontend_sha)
-    if (receipt.format_version !== 3 || receipt.kind !== 'restore-frontend-build')
-      throw new Error(message)
-  }
-  if (!Array.isArray(receipt.files)) throw new Error(message)
-  let previous = ''
-  for (const file of receipt.files) {
-    exactObject(file, frontendFileFields, '运行产物收据前端文件字段无效')
-    if (
-      !validFrontendPath(file.path) ||
-      (legacy && (file.path.includes('\0') || /[\r\n:]/u.test(file.path))) ||
-      (previous && compareSourcePaths(file.path, previous) <= 0) ||
-      !Number.isInteger(file.bytes) ||
-      file.bytes < 0 ||
-      !validHex(file.sha256, 64)
-    )
-      throw new Error('运行产物收据前端文件必须有序且包含有效摘要')
-    previous = file.path
-  }
-}
-
-function verifyProcess(process, role) {
+function verifyProcess(process: unknown, role: (typeof processRoles)[number]): void {
   exactObject(process, processFields, `运行产物收据的 ${role} 进程字段无效`)
   exactObject(process.identity, identityFields, `运行产物收据的 ${role} 进程身份无效`)
   if (
@@ -214,7 +139,7 @@ function verifyProcess(process, role) {
     !isAbsolute(process.receipt_path) ||
     !validHex(process.receipt_sha256, 64) ||
     !Number.isInteger(process.identity.pid) ||
-    process.identity.pid <= 1 ||
+    (process.identity.pid as number) <= 1 ||
     typeof process.identity.started !== 'string' ||
     !process.identity.started ||
     typeof process.identity.executable !== 'string' ||
@@ -223,7 +148,11 @@ function verifyProcess(process, role) {
     throw new Error(`运行产物收据的 ${role} 进程绑定无效`)
 }
 
-export function inspectRestoreRuntimeReceipt({ bytes, bindingsBytes, expected }) {
+export function inspectRestoreRuntimeReceipt({
+  bytes,
+  bindingsBytes,
+  expected,
+}: ReceiptInput): ReceiptResult {
   const receipt = parseEvidence(bytes)
   const digest = sha256(bytes)
   const { authority, builds, roots } = expected
@@ -232,7 +161,7 @@ export function inspectRestoreRuntimeReceipt({ bytes, bindingsBytes, expected })
   exactObject(receipt.digests, digestFields, '运行产物收据的摘要绑定字段无效')
   exactObject(receipt.source, sourceFields, '运行产物收据的源码绑定字段无效')
   exactObject(receipt.endpoints, endpointFields, '运行产物收据的端点绑定字段无效')
-  exactObject(receipt.processes, ['api', 'worker', 'frontend'], '运行产物收据的进程集合字段无效')
+  exactObject(receipt.processes, processRoles, '运行产物收据的进程集合字段无效')
   const endpointPorts = [
     endpointPort(receipt.endpoints.api, '/readyz'),
     endpointPort(receipt.endpoints.worker, '/readyz'),
@@ -286,7 +215,9 @@ export function inspectRestoreRuntimeReceipt({ bytes, bindingsBytes, expected })
   return Object.freeze({ digest, receipt })
 }
 
-export function verifyRestoreRuntimeReceipt(input) {
+export function verifyRestoreRuntimeReceipt(
+  input: ReceiptInput & { verifiedDigest: string },
+): ReceiptResult {
   const result = inspectRestoreRuntimeReceipt(input)
   if (input.verifiedDigest !== result.digest)
     throw new Error('运行产物摘要不是外部核验器本次确认的实际摘要')

@@ -7,16 +7,36 @@ import { fileURLToPath } from 'node:url'
 
 import { renderFields } from '../resource-render/fields.ts'
 import { renderTransport } from '../resource-render/transport.ts'
-import { common, empty, fixture, labels, wide } from './fixtures/resource-render/builders.ts'
+import {
+  common,
+  empty,
+  fixture,
+  labels,
+  wide,
+  type FixtureResource,
+} from './fixtures/resource-render/builders.ts'
+
+type FixtureAssets = ReturnType<typeof renderFields>
+type Mutate = (root: string, resource: FixtureResource, assets: FixtureAssets) => void
+type FixtureReceipt = {
+  name: string
+  root: string
+  executable: string
+  nodeVersion: string
+  args: string[]
+  pid: number
+  status: number | null
+  signal: NodeJS.Signals | null
+}
 
 const frontend = fileURLToPath(new URL('../../', import.meta.url))
-const harness = fileURLToPath(new URL('../resource-render/typecheck.mjs', import.meta.url))
+const harness = fileURLToPath(new URL('../resource-render/typecheck.ts', import.meta.url))
 const parent = path.join(frontend, '.local-tests', 'resource-render-typecheck')
 fs.mkdirSync(parent, { recursive: true })
 const evidence = fs.mkdtempSync(path.join(parent, 'run-'))
-const receipts = []
+const receipts: FixtureReceipt[] = []
 
-function run(name, resource, mutate = () => {}) {
+function run(name: string, resource: FixtureResource, mutate: Mutate = () => {}) {
   const root = path.join(evidence, name)
   const assets = new Map([
     ...renderFields(resource, '1.3.0'),
@@ -49,7 +69,13 @@ function run(name, resource, mutate = () => {}) {
   return { ...result, root }
 }
 
-function replaceGenerated(root, resource, assets, before, after) {
+function replaceGenerated(
+  root: string,
+  resource: FixtureResource,
+  assets: FixtureAssets,
+  before: string,
+  after: string,
+) {
   let replacements = 0
   for (const relative of assets.keys()) {
     const file = path.join(root, 'src', 'generated', 'resources', resource.name, relative)
@@ -70,7 +96,7 @@ for (const [name, resource] of [
   ['empty', empty()],
   ['labels', labels()],
   ['common', common()],
-]) {
+] as const) {
   test(`${name} 生成资源通过真实 strict TypeScript 及 VM 验证`, () => {
     const result = run(name, resource)
     assert.equal(result.status, 0, result.stderr)
@@ -82,7 +108,7 @@ for (const [name, injection, diagnostic] of [
   ['strict-null', 'export const invalid: string = null', /TS2322/],
   ['unused-local', 'const unusedLocal = 1', /TS6133/],
   ['unused-parameter', 'export function unused(unusedParameter: string) {}', /TS6133/],
-]) {
+] as const) {
   test(`${name} 仍被严格编译选项拒绝`, () => {
     const result = run(name, fixture('post'), (root, resource) => {
       fs.appendFileSync(
@@ -108,7 +134,7 @@ test('Decimal、i64、u64 的三个 @ts-expect-error 均必须生效', () => {
 for (const [name, before, after] of [
   ['column-order', '    columns,', '    columns: [...columns].reverse(),'],
   ['localized-title', 'title: translate(', "title: '错误' + translate("],
-]) {
+] as const) {
   test(`${name} 类型正确时仍被 VM 行为断言拒绝`, () => {
     const result = run(name, fixture('post'), (root, resource, assets) => {
       replaceGenerated(root, resource, assets, before, after)

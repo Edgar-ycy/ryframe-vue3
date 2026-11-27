@@ -1,5 +1,20 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import type * as TypeScript from 'typescript'
+
+import type { PresentationField, PresentationResource } from '../properties.ts'
+import type { renderTransport } from '../transport.ts'
+
+type ContractOptions = {
+  frontend: string
+  root: string
+  ts: typeof TypeScript
+  fields: PresentationResource['fields']
+  pascal: string
+  api: Parameters<typeof renderTransport>[0]['api']
+  generated: string
+  revisionField: PresentationResource['revision_field']
+}
 
 export function verifyContract({
   frontend,
@@ -10,19 +25,19 @@ export function verifyContract({
   api,
   generated,
   revisionField,
-}) {
+}: ContractOptions): void {
   const hasDateColumn = fields.some(
     (field) =>
       field.usage.list &&
       field.value_type === 'date_time' &&
       !Object.keys(field.enum_values).length,
   )
-  const write = (relative, content) => {
+  const write = (relative: string, content: string) => {
     const file = path.join(root, relative)
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, content)
   }
-  const copy = (relative) =>
+  const copy = (relative: string) =>
     write(`src/${relative}`, fs.readFileSync(path.join(frontend, 'src', relative), 'utf8'))
   // 直接使用当前前端的公开类型和资源构造器，避免测试替身放宽约束。
   for (const file of [
@@ -36,7 +51,10 @@ export function verifyContract({
     'src/components/business/flat-crud/index.ts',
     "export * from './model'\nexport * from './resource'\n",
   )
-  const properties = (predicate, optional) =>
+  const properties = (
+    predicate: (field: PresentationField) => boolean,
+    optional: (field: PresentationField) => boolean,
+  ) =>
     fields
       .filter(predicate)
       .map((field) => {
@@ -124,7 +142,7 @@ ${precisionChecks}
 ${revisionChecks}
 `,
   )
-  const compilerOptions = {
+  const compilerOptions: TypeScript.CompilerOptions = {
     target: ts.ScriptTarget.ES2022,
     module: ts.ModuleKind.CommonJS,
     moduleResolution: ts.ModuleResolutionKind.Node10,

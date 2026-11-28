@@ -33,7 +33,9 @@ function frontendProduct(relative: string): boolean {
       'scripts/application-config-toml.mjs',
       'scripts/application-config-toml.ts',
       'scripts/frontend-tool-config.mjs',
+      'scripts/frontend-tool-config.ts',
       'scripts/build-identity.mjs',
+      'scripts/build-identity.ts',
       'scripts/resource-render/json.mjs',
       'scripts/resource-render/json.ts',
     ].includes(relative)

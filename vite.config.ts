@@ -1,6 +1,6 @@
 import { defineConfig, type Plugin } from 'vite'
-import { loadFrontendConfiguration } from './scripts/frontend-tool-config.mjs'
-import { readBuildIdentity } from './scripts/build-identity.mjs'
+import { loadFrontendConfiguration } from './scripts/frontend-tool-config.ts'
+import { readBuildIdentity } from './scripts/build-identity.ts'
 import vue from '@vitejs/plugin-vue'
 import AutoImport from 'unplugin-auto-import/vite'
 import Components from 'unplugin-vue-components/vite'

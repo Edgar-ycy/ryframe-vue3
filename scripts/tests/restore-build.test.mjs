@@ -133,30 +133,40 @@ test('完整 dist 清单全局排序并保留 Unicode 路径', (t) => {
 })
 
 test('当前工具可以为声明的精确干净外部工作树签发同格式收据', (t) => {
-  const root = fixture(t)
-  const environment = buildEnvironment(root)
-  const head = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
-  let builds = 0
-  const receipt = buildExternalReceipt(root, head, {
-    environment,
-    observeToolchain: () => ({
-      node: process.version,
-      pnpm: { pinned: '11.20.0', observed: '11.20.0' },
-      vite: '7.1.7',
-    }),
-    executeBuild: () => {
-      builds += 1
-      writeFileSync(
-        path.join(root, 'dist/build-identity.json'),
-        JSON.stringify({ frontend_commit: head }),
-      )
-    },
-  })
-  assert.equal(builds, 1)
-  assert.equal(receipt.format_version, 3)
-  assert.equal(receipt.sources.full.source.snapshot.head, head)
-  assert.equal(receipt.sources.full.source.snapshot.clean, true)
-  assert.deepEqual(verifyBuildReceipt(root, environment), receipt)
+  for (const [loader, toolConfig, identity] of [
+    ['application-config.mjs', 'frontend-tool-config.mjs', 'build-identity.mjs'],
+    ['application-config.ts', 'frontend-tool-config.ts', 'build-identity.ts'],
+    ['application-config.ts', 'frontend-tool-config.mjs', 'build-identity.ts'],
+  ]) {
+    const root = fixture(t, { loader, toolConfig, identity })
+    const environment = buildEnvironment(root)
+    const head = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+    let builds = 0
+    const receipt = buildExternalReceipt(root, head, {
+      environment,
+      observeToolchain: () => ({
+        node: process.version,
+        pnpm: { pinned: '11.20.0', observed: '11.20.0' },
+        vite: '7.1.7',
+      }),
+      executeBuild: () => {
+        builds += 1
+        writeFileSync(
+          path.join(root, 'dist/build-identity.json'),
+          JSON.stringify({ frontend_commit: head }),
+        )
+      },
+    })
+    assert.equal(builds, 1)
+    assert.equal(receipt.format_version, 3)
+    assert.equal(receipt.sources.full.source.snapshot.head, head)
+    assert.equal(receipt.sources.full.source.snapshot.clean, true)
+    for (const file of [loader, toolConfig, identity]) {
+      assert.ok(receipt.sources.tools.files.includes(`scripts/${file}`))
+      assert.ok(receipt.sources.product.frontend.files.includes(`scripts/${file}`))
+    }
+    assert.deepEqual(verifyBuildReceipt(root, environment), receipt)
+  }
 })
 
 test('外部构建在写产物前拒绝错误 SHA、脏源码和已有收据', (t) => {

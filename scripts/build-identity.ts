@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
+import type { ConfigurationFile } from './application-config.ts'
 import { checkApplicationPath } from './application-config-paths.ts'
 import { readManagedJson, unchangedManagedJson } from './application-config-files.ts'
 
@@ -9,17 +10,19 @@ export const identitySourcePath = '.local-tests/build/source.json'
 const label = `构建身份 ${identitySourcePath}`
 const commitPattern = /^[a-f0-9]{40}$/u
 
+export interface BuildIdentity {
+  frontend_commit: string
+  source_file: ConfigurationFile | null
+}
+
 /** 分阶段分类 IO 与来源变化，只输出 code 和明确的受管路径修复办法。 */
-function identityFailure(stage, error, repair) {
-  const reason = error.code
-    ? `IO ${error.code}`
-    : stage === '原子写入'
-      ? '来源或写入状态变化'
-      : 'IO UNKNOWN'
+function identityFailure(stage: string, error: unknown, repair: string): Error {
+  const code = (error as NodeJS.ErrnoException).code
+  const reason = code ? `IO ${code}` : stage === '原子写入' ? '来源或写入状态变化' : 'IO UNKNOWN'
   return new Error(`${label}${stage}失败：${reason}；${repair}`)
 }
 
-export function readBuildIdentity(root) {
+export function readBuildIdentity(root: string): BuildIdentity {
   const before = readManagedJson(root, identitySourcePath, label)
   if (!before) {
     unchangedManagedJson(root, identitySourcePath, before, label)
@@ -45,17 +48,17 @@ export function readBuildIdentity(root) {
   return { frontend_commit: value.frontend_commit, source_file: before.source }
 }
 
-export function verifyFormalSource(root, commit) {
+export function verifyFormalSource(root: string, commit: string): void {
   if (typeof commit !== 'string' || !commitPattern.test(commit)) {
     throw new Error('--source-commit 必须为完整 40 位小写 Git SHA')
   }
-  const git = (...args) =>
+  const git = (...args: string[]) =>
     execFileSync('git', ['-C', root, ...args], {
       encoding: 'utf8',
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     }).trim()
-  let valid
+  let valid: boolean
   try {
     const actual = fs.realpathSync.native(root)
     valid =
@@ -69,7 +72,7 @@ export function verifyFormalSource(root, commit) {
 }
 
 /** 只写固定忽略目录，以同目录临时文件原子替换身份；失败保留现场路径。 */
-export function prepareBuildIdentity(root, commit) {
+export function prepareBuildIdentity(root: string, commit?: string): BuildIdentity {
   checkApplicationPath(root, { directory: true, label })
   if (commit !== undefined) verifyFormalSource(root, commit)
   const before = readBuildIdentity(root)
@@ -79,7 +82,7 @@ export function prepareBuildIdentity(root, commit) {
     try {
       fs.mkdirSync(directory)
     } catch (error) {
-      if (error.code !== 'EEXIST') {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
         throw identityFailure('目录准备', error, `请检查受管目录 ${directory} 的访问权限`)
       }
     }

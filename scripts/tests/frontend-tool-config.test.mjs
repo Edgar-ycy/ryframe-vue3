@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
-import { loadFrontendConfiguration, loadFrontendToolConfig } from '../frontend-tool-config.mjs'
+import { loadFrontendConfiguration, loadFrontendToolConfig } from '../frontend-tool-config.ts'
 import { defaults, fixture, hash } from './application-config-fixture.mjs'
 
 test('工具配置可缺省、局部合并且本机优先，来源只包含真实读取文件', (t) => {

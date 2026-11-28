@@ -6,7 +6,7 @@ import test from 'node:test'
 import { runBuild } from '../build.mjs'
 import { fixture, buildEnvironment } from './restore-build-fixture.mjs'
 import { buildSourceSnapshot } from '../build-source.mjs'
-import { prepareBuildIdentity } from '../build-identity.mjs'
+import { prepareBuildIdentity } from '../build-identity.ts'
 import {
   buildExternalReceipt,
   receiptPath,
@@ -116,6 +116,49 @@ test('外部恢复构建在同源检查后拒绝忽略配置漂移，不派生 V
         executeBuild: () => assert.fail('漂移时禁止派生 Vite'),
       }),
     /外部恢复构建执行前.*漂移/u,
+  )
+  assert.equal(fs.existsSync(path.join(root, 'dist', receiptPath)), false)
+})
+
+test('外部构建拒绝缺失、双份或只存在于忽略目录的构建入口', (t) => {
+  for (const stem of ['frontend-tool-config', 'build-identity']) {
+    const alternate = `scripts/${stem}.mjs`
+    const root = fixture(t, { ignored: [`/${alternate}`] })
+    const head = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+    const build = () =>
+      buildExternalReceipt(root, head, {
+        environment: { APP_ENV: 'dev' },
+        executeBuild: () => assert.fail('入口未绑定时禁止派生 Vite'),
+      })
+    const shadow = path.join(root, alternate)
+    fs.writeFileSync(shadow, '// 忽略的影子文件\n')
+    assert.throws(build, /唯一.*入口/u)
+    fs.unlinkSync(path.join(root, `scripts/${stem}.ts`))
+    assert.throws(build, /必须属于目标 Git 来源清单/u)
+    fs.unlinkSync(shadow)
+    assert.throws(build, /唯一.*入口/u)
+    assert.equal(fs.existsSync(path.join(root, '.local-tests/build/source.json')), false)
+    assert.equal(fs.existsSync(path.join(root, 'dist', receiptPath)), false)
+  }
+})
+
+test('外部构建阶段内出现同名忽略文件时拒绝签发收据', (t) => {
+  const alternate = 'scripts/build-identity.mjs'
+  const root = fixture(t, { ignored: [`/${alternate}`] })
+  const head = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  assert.throws(
+    () =>
+      buildExternalReceipt(root, head, {
+        environment: buildEnvironment(root),
+        observeToolchain: () => ({
+          node: process.version,
+          pnpm: { pinned: '11.20.0', observed: '11.20.0' },
+          vite: '7.1.7',
+        }),
+        executeBuild: () =>
+          fs.writeFileSync(path.join(root, alternate), '// 构建期间出现的影子文件\n'),
+      }),
+    /唯一的构建身份入口/u,
   )
   assert.equal(fs.existsSync(path.join(root, 'dist', receiptPath)), false)
 })

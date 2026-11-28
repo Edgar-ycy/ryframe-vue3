@@ -24,7 +24,7 @@ assert.ok(loaded)
 assert.equal(loaded.config.envDir, false)
 assert.deepEqual(loaded.config.envPrefix, [])
 const { loadFrontendConfiguration } = await import(
-  pathToFileURL(path.join(root, 'scripts/frontend-tool-config.mjs')).href
+  pathToFileURL(path.join(root, 'scripts/frontend-tool-config.ts')).href
 )
 const selected = loadFrontendConfiguration(root)
 assert.equal(selected.environment, 'test')
@@ -53,12 +53,12 @@ test('实际 Vite define、产物与身份元信息隔离旧 VITE/env，APP_ENV 
   write('config/app.test.toml', { server: { port: 6403 } })
   for (const file of [
     'vite.config.ts',
-    'scripts/frontend-tool-config.mjs',
+    'scripts/frontend-tool-config.ts',
     'scripts/application-config.ts',
     'scripts/application-config-toml.ts',
     'scripts/application-config-paths.ts',
     'scripts/application-config-files.ts',
-    'scripts/build-identity.mjs',
+    'scripts/build-identity.ts',
     'scripts/resource-render/json.ts',
     'src/shared/config/apiEndpoint.ts',
     'src/shared/config/runtimeConfig.ts',

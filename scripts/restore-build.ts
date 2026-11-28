@@ -6,9 +6,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { checkApplicationPath } from './application-config-paths.ts'
 import { parseJson } from './resource-render/json.ts'
 import { pathToFileURL } from 'node:url'
-import { readBuildIdentity, prepareBuildIdentity } from './build-identity.mjs'
-import { loadFrontendConfiguration, requireSameOrigin } from './frontend-tool-config.mjs'
-
+import { readBuildIdentity, prepareBuildIdentity } from './build-identity.ts'
+import { loadFrontendConfiguration, requireSameOrigin } from './frontend-tool-config.ts'
 import {
   buildSourceSnapshot,
   observedExternalToolchain,
@@ -193,18 +192,20 @@ export function buildExternalReceipt(
   if (!/^[a-f0-9]{40}$/u.test(expectedHead)) throw new Error('目标前端提交必须是完整小写 SHA')
   const layout = '外部前端必须具备已接入的文件配置布局'
   checkApplicationPath(`${root}/vite.config.ts`, { label: layout })
-  const loaders = ['scripts/application-config.mjs', 'scripts/application-config.ts'].filter(
-    (file) => checkApplicationPath(`${root}/${file}`, { optional: true, label: layout }),
-  )
-  if (loaders.length !== 1) {
-    throw new Error(
-      '外部前端必须具备唯一的公开配置入口 application-config.mjs 或 application-config.ts',
-    )
-  }
-  const loader = loaders[0]
-  for (const file of ['scripts/frontend-tool-config.mjs', 'scripts/build-identity.mjs']) {
-    checkApplicationPath(`${root}/${file}`, { label: layout })
-  }
+  const selectScripts = () =>
+    [
+      ['application-config', '公开配置'],
+      ['frontend-tool-config', '工具配置'],
+      ['build-identity', '构建身份'],
+    ].map(([name, role]) => {
+      const files = [`scripts/${name}.mjs`, `scripts/${name}.ts`].filter((file) =>
+        checkApplicationPath(`${root}/${file}`, { optional: true, label: layout }),
+      )
+      if (files.length !== 1)
+        throw new Error(`外部前端必须具备唯一的${role}入口 ${name}.mjs 或 ${name}.ts`)
+      return files[0]
+    })
+  const scripts = selectScripts()
   const output = path.join(root, 'dist', receiptPath)
   try {
     lstatSync(output)
@@ -214,32 +215,37 @@ export function buildExternalReceipt(
   }
   const configuration = loadFrontendConfiguration(root, environment.APP_ENV ?? 'dev')
   requireSameOrigin(configuration)
-  let trackedLoader: string
+  let tracked: string[]
   try {
-    trackedLoader = execFileSync('git', ['-C', root, 'ls-files', '--cached', '--', loader], {
+    tracked = execFileSync('git', ['-C', root, 'ls-files', '--cached', '-z', '--', ...scripts], {
       encoding: 'utf8',
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
-    }).trim()
+    })
+      .split('\0')
+      .filter(Boolean)
   } catch {
     throw new Error('正式构建来源核对失败；请检查目标 Git 仓库，未写构建身份')
   }
-  if (trackedLoader !== loader) {
-    throw new Error('外部前端的公开配置入口必须属于目标 Git 来源清单；未写构建身份')
-  }
+  if (tracked.length !== scripts.length || scripts.some((file) => !tracked.includes(file)))
+    throw new Error('外部前端的构建入口必须属于目标 Git 来源清单；未写构建身份')
+  if (!isDeepStrictEqual(scripts, selectScripts())) throw new Error('外部前端构建入口发生漂移')
   prepareBuildIdentity(root, expectedHead)
   const before = buildSourceSnapshot(root, environment, observeToolchain)
   const snapshot = before.sources.full.source.snapshot
   if (snapshot.head !== expectedHead || !snapshot.clean) {
     throw new Error('外部恢复构建必须使用声明的精确干净前端源码')
   }
-  if (!before.sources.full.files.some((file) => file.path === loader)) {
-    throw new Error('外部前端的公开配置入口必须属于目标 Git 来源清单')
-  }
+  if (
+    scripts.some((entry) => !before.sources.full.files.some((file) => file.path === entry)) ||
+    !isDeepStrictEqual(scripts, selectScripts())
+  )
+    throw new Error('外部前端的构建入口必须属于目标 Git 来源清单且未发生漂移')
   if (!isDeepStrictEqual(configuration.configuration, before.build.configuration)) {
     throw new Error('外部恢复构建执行前公开配置或工具来源发生漂移；请稳定文件后重试')
   }
   executeBuild(root, environment)
+  if (!isDeepStrictEqual(scripts, selectScripts())) throw new Error('外部前端构建入口发生漂移')
   const receipt = writeBuildReceipt(root, before, environment, observeToolchain)
   verifyBuildReceipt(root, environment, observeToolchain)
   return receipt

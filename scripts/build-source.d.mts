@@ -1,6 +1,6 @@
-import type { BuildIdentity } from './build-identity.mjs'
+import type { BuildIdentity } from './build-identity.ts'
 import type { sourceDomains } from './build-source-domains.ts'
-import type { FrontendConfiguration } from './frontend-tool-config.mjs'
+import type { FrontendConfiguration } from './frontend-tool-config.ts'
 
 type BuildToolchain = {
   node: string

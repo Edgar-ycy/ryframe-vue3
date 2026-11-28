@@ -1,7 +1,7 @@
 import { resolve } from 'node:path'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
-import { loadFrontendConfiguration } from './scripts/frontend-tool-config.mjs'
+import { loadFrontendConfiguration } from './scripts/frontend-tool-config.ts'
 
 const thresholds = {
   statements: 90,

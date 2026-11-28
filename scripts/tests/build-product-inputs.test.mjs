@@ -25,8 +25,8 @@ test('Vite 配置与身份的完整本地模块依赖同时绑定产品和工具
     fs.mkdirSync(path.dirname(target), { recursive: true })
     fs.writeFileSync(target, source)
   }
-  visit('scripts/frontend-tool-config.mjs')
-  visit('scripts/build-identity.mjs')
+  visit('scripts/frontend-tool-config.ts')
+  visit('scripts/build-identity.ts')
   const before = sourceDomains(captureSourceInventory(root))
   for (const relative of [...visited].filter((file) => file.startsWith('scripts/'))) {
     assert.ok(before.product.frontend.files.includes(relative), `${relative} 缺少产品来源绑定`)

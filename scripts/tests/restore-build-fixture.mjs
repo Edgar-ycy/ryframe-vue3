@@ -15,7 +15,15 @@ export function buildEnvironment(root) {
   }
 }
 
-export function fixture(t, { loader = 'application-config.ts' } = {}) {
+export function fixture(
+  t,
+  {
+    loader = 'application-config.ts',
+    toolConfig = 'frontend-tool-config.ts',
+    identity = 'build-identity.ts',
+    ignored = [],
+  } = {},
+) {
   const local = path.resolve('.local-tests/node-unit')
   mkdirSync(local, { recursive: true })
   const root = mkdtempSync(path.join(local, 'restore-build-'))
@@ -25,7 +33,15 @@ export function fixture(t, { loader = 'application-config.ts' } = {}) {
   git('config', 'core.autocrlf', 'false')
   writeFileSync(
     path.join(root, '.gitignore'),
-    'dist/\n.local-tests/\nnode_modules/\n.env.production\n.env*.local\n',
+    [
+      'dist/',
+      '.local-tests/',
+      'node_modules/',
+      '.env.production',
+      '.env*.local',
+      ...ignored,
+      '',
+    ].join('\n'),
   )
   writeFileSync(path.join(root, 'app.js'), 'export const answer = 42\n')
   writeFileSync(path.join(root, 'package.json'), '{"packageManager":"pnpm@11.20.0"}\n')
@@ -42,11 +58,7 @@ export function fixture(t, { loader = 'application-config.ts' } = {}) {
   for (const environment of ['dev', 'test', 'prod']) {
     writeFileSync(path.join(root, `config/app.${environment}.toml`), '# 使用公共默认值\n')
   }
-  const layout = [
-    'vite.config.ts',
-    'scripts/frontend-tool-config.mjs',
-    'scripts/build-identity.mjs',
-  ]
+  const layout = ['vite.config.ts', `scripts/${toolConfig}`, `scripts/${identity}`]
   if (loader) layout.push(`scripts/${loader}`)
   for (const file of layout) {
     writeFileSync(path.join(root, file), 'export const fixture = true\n')

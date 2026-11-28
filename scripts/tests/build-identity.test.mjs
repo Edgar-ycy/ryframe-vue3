@@ -3,10 +3,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import test from 'node:test'
-import { identitySourcePath, prepareBuildIdentity, readBuildIdentity } from '../build-identity.mjs'
+import { identitySourcePath, prepareBuildIdentity, readBuildIdentity } from '../build-identity.ts'
 import { fixture, buildEnvironment } from './restore-build-fixture.mjs'
 import { runBuild } from '../build.mjs'
-import { loadFrontendConfiguration } from '../frontend-tool-config.mjs'
+import { loadFrontendConfiguration } from '../frontend-tool-config.ts'
 
 test('身份缺省 development，普通构建原子写受管文件并清除先前正式值', (t) => {
   const root = fixture(t)

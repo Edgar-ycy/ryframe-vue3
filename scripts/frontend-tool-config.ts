@@ -1,6 +1,10 @@
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { loadApplicationConfig } from './application-config.ts'
+import {
+  loadApplicationConfig,
+  type ApplicationConfiguration,
+  type ConfigurationFile,
+} from './application-config.ts'
 import { applicationDirectory } from './application-config-paths.ts'
 import {
   configurationSourcePath,
@@ -10,9 +14,21 @@ import {
 
 const inputs = ['config/tools.json', '.local-tests/frontend-tools.json']
 
-export function loadFrontendToolConfig(root) {
+export interface FrontendConfiguration extends ApplicationConfiguration {
+  configuration: {
+    environment: ApplicationConfiguration['environment']
+    directory: string
+    files: ConfigurationFile[]
+    tools: ConfigurationFile[]
+  }
+}
+
+export function loadFrontendToolConfig(root: string): {
+  directory: string
+  files: ConfigurationFile[]
+} {
   const before = inputs.map((file) => readManagedJson(root, file, `前端工具配置 ${file}`))
-  let directory
+  let directory: string | undefined
   for (const [index, input] of before.entries()) {
     if (!input) continue
     const value = input.value
@@ -46,10 +62,16 @@ export function loadFrontendToolConfig(root) {
   inputs.forEach((file, index) =>
     unchangedManagedJson(root, file, before[index], `前端工具配置 ${file}`),
   )
-  return { directory: selected, files: before.filter(Boolean).map((input) => input.source) }
+  return {
+    directory: selected,
+    files: before.filter((input) => input !== null).map((input) => input.source),
+  }
 }
 
-export function loadFrontendConfiguration(root, environment = process.env.APP_ENV ?? 'dev') {
+export function loadFrontendConfiguration(
+  root: string,
+  environment = process.env.APP_ENV ?? 'dev',
+): FrontendConfiguration {
   const tools = loadFrontendToolConfig(root)
   const application = loadApplicationConfig(root, { environment, directory: tools.directory })
   const after = loadFrontendToolConfig(root)
@@ -68,7 +90,7 @@ export function loadFrontendConfiguration(root, environment = process.env.APP_EN
   }
 }
 
-export function requireSameOrigin(configuration) {
+export function requireSameOrigin(configuration: FrontendConfiguration): void {
   if (configuration.publicConfig.apiOrigin !== '') {
     const directory = configuration.configuration.directory
     const selected = `${directory}/app.${configuration.environment}.toml`

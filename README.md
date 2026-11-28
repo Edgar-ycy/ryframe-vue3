@@ -101,6 +101,7 @@ corepack pnpm generate
 `unit` 和 `--full` 包含使用本机临时 HTTP 夹具的首页浏览器测试。Windows 使用已安装的 Chrome。Linux 上在运行前执行 `corepack pnpm exec playwright install --with-deps chromium` 安装锁定版本的 Chromium 和系统依赖。
 跨仓消费者检查显式使用 `corepack pnpm check --stage contract --consumer-context <file>`（也可配合 `--full`），先验证契约，再执行真实 Node→Rust 收据证明；上下文绑定本次前后端目录、后端原生工具与配置摘要。普通单仓检查无需后端或 Python。`--plan` 不读取上下文，也不写文件或启动任务。
 浏览器 smoke 使用 `corepack pnpm check --stage browser`；真实后端联调使用隔离资源与对应的 real 配置。每次 smoke 将 HTML 报告和测试附件分别保存在 `.local-tests/playwright/report/<dev或preview>/<代次UUID>/` 与 `.local-tests/playwright/results/<dev或preview>/<代次UUID>/`，失败时保留截图、视频和 trace，重跑不会覆盖之前的代次。
+Windows 首次运行需要录像的浏览器验收前，先执行 `corepack pnpm exec playwright install ffmpeg` 安装项目锁定的录像组件。
 仓库 CI 分别执行这些阶段，并保留 Windows 检查。
 
 ### 框架维护验收

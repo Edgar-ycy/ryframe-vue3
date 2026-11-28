@@ -15,14 +15,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       run: |
         set -euo pipefail
-        pnpm_version="$(
-          node <<'NODE'
-        const packageManager = require('./package.json').packageManager
-        const match = /^pnpm@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?:\+.+)?$/.exec(packageManager ?? '')
-        if (!match) throw new Error('packageManager must declare an exact pnpm version')
-        process.stdout.write(match[1])
-        NODE
-        )"
+        pnpm_version="$(node "$GITHUB_ACTION_PATH/../../../scripts/setup-pnpm-input.ts" version)"
         corepack enable
         corepack prepare "pnpm@${pnpm_version}" --activate
         test "$(corepack pnpm --version)" = "$pnpm_version"
@@ -36,7 +29,7 @@ runs:
         store_path="$RUNNER_TEMP/pnpm-store"
         mkdir -p "$store_path"
         echo "npm_config_store_dir=$store_path" >> "$GITHUB_ENV"
-        fingerprint="$(node -e "const{createHash}=require('node:crypto');const{readFileSync}=require('node:fs');const h=createHash('sha256');for(const p of ['package.json','pnpm-lock.yaml','pnpm-workspace.yaml'])h.update(readFileSync(p));process.stdout.write(h.digest('hex'))")"
+        fingerprint="$(node "$GITHUB_ACTION_PATH/../../../scripts/setup-pnpm-input.ts" fingerprint)"
         echo "path=$store_path" >> "$GITHUB_OUTPUT"
         echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
 

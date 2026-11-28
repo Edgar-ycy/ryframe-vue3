@@ -1,7 +1,7 @@
 import { toolProcessEnvironment } from '../../scripts/tool-inputs.ts'
 import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
 import type { RealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
-import { bindWorkerTool } from '../../scripts/worker-tool.mjs'
+import { bindWorkerTool } from '../../scripts/worker-tool.ts'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import path from 'node:path'

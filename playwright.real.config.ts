@@ -5,7 +5,7 @@ import { realBrowserArtifactDirectories } from './scripts/real-browser-artifacts
 import { loadRealBrowserEnvironment } from './scripts/real-browser-environment.mjs'
 import { verifyBuildReceipt } from './scripts/restore-build.ts'
 import { realTestSelection } from './scripts/restore-scenarios.mjs'
-import { bindWorkerTool } from './scripts/worker-tool.mjs'
+import { bindWorkerTool } from './scripts/worker-tool.ts'
 
 const root = process.cwd()
 export const environment = loadRealBrowserEnvironment(root)

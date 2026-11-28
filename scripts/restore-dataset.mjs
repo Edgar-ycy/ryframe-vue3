@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { restoreProofBindings } from './restore-proof.mjs'
 import { inspectRestoreRuntimeReceipt, restoreRuntimeBinding } from './restore-runtime-receipt.ts'
 import { evidenceDirectory, evidenceFile, verifiedCheckout } from './restore-verification.mjs'
-import { invokeWorkerTool } from './worker-tool.mjs'
+import { invokeWorkerTool } from './worker-tool.ts'
 import { parseXtaskJsonReceipt } from './xtask-receipt.ts'
 
 const authorityFields = [

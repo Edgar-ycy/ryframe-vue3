@@ -1,5 +1,5 @@
 import type { RestoreDatasetAuthorityRecord } from './restore-dataset.mjs'
-import type { BoundWorkerTool } from './worker-tool.mjs'
+import type { BoundWorkerTool } from './worker-tool.ts'
 
 export interface RestoreBrowserEnvironment {
   bindings: string

@@ -1,6 +1,6 @@
 import type { ExecFileSyncOptionsWithStringEncoding } from 'node:child_process'
 import type { Buffer } from 'node:buffer'
-import type { BoundWorkerTool } from './worker-tool.mjs'
+import type { BoundWorkerTool } from './worker-tool.ts'
 
 type Command = (
   program: string,

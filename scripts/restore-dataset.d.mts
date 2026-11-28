@@ -1,5 +1,5 @@
 import type { ExecFileSyncOptionsWithStringEncoding } from 'node:child_process'
-import type { BoundWorkerTool } from './worker-tool.mjs'
+import type { BoundWorkerTool } from './worker-tool.ts'
 
 export interface RestoreLineageTenant {
   tenant_id: string

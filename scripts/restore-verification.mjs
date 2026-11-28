@@ -10,7 +10,7 @@ import {
   verifyRestoreRuntimeReceipt,
 } from './restore-runtime-receipt.ts'
 import { parseXtaskJsonReceipt } from './xtask-receipt.ts'
-import { invokeWorkerTool } from './worker-tool.mjs'
+import { invokeWorkerTool } from './worker-tool.ts'
 
 const verificationFields = [
   'format_version',

@@ -11,7 +11,7 @@ import {
   restoreDatasetEvidence,
   verifyRestoredDataset,
 } from '../../scripts/restore-dataset.mjs'
-import { bindWorkerTool } from '../../scripts/worker-tool.mjs'
+import { bindWorkerTool } from '../../scripts/worker-tool.ts'
 
 test('恢复前已有岗位与文件在全部参考租户中仍可读取', async ({ newClientContext }, info) => {
   test.setTimeout(20 * 60_000)

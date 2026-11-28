@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { sha256 } from '../build-source-inventory.ts'
 
-function writeDescriptor(directory, name, value) {
+function writeDescriptor(directory: string, name: string, value: unknown) {
   const filename = path.join(directory, name)
   mkdirSync(path.dirname(filename), { recursive: true })
   const bytes = Buffer.from(JSON.stringify(value))
@@ -10,8 +10,18 @@ function writeDescriptor(directory, name, value) {
   return Object.freeze({ path: filename, bytes: bytes.byteLength, sha256: sha256(bytes) })
 }
 
+interface LineageFixtureOptions {
+  mismatchedRuntime?: boolean
+  backupVersion?: number
+  mismatchedExport?: boolean
+}
+
 /** 为纯前端测试构造最小 descriptor 链；完整业务 schema 仍由后端 fixture 覆盖。 */
-export function restoreLineageFixture(directory, targetPlan, options = {}) {
+export function restoreLineageFixture(
+  directory: string,
+  targetPlan: Record<string, unknown>,
+  options: LineageFixtureOptions = {},
+) {
   const lineage = {
     format_version: 1,
     kind: 'restore-source-derived-dataset-lineage',

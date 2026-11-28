@@ -4,12 +4,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import path from 'node:path'
 import type { TestContext } from 'node:test'
 import { sha256 } from '../../build-source-inventory.ts'
-import type {
-  RestoreDatasetAuthorityRecord,
-  RestoreFileDescriptor,
-} from '../../restore-dataset-record.ts'
+import type { RestoreDatasetAuthorityRecord } from '../../restore-dataset-record.ts'
 import * as restoreProof from '../../restore-proof.ts'
 import RestoreReporter from '../../restore-reporter.ts'
+import { restoreLineageFixture } from '../restore-lineage-fixture.ts'
 
 export const { requiredScenarios } = restoreProof
 
@@ -22,17 +20,7 @@ type RuntimeFixture = {
   targetPlan: Record<string, unknown>
 }
 
-type LineageFixture = {
-  bytes: Buffer
-  datasetLineage: Readonly<RestoreFileDescriptor>
-  sourceGeneration: Readonly<RestoreFileDescriptor>
-  lineage: Readonly<{
-    format_version: number
-    kind: string
-    status: string
-    restore_qualified: boolean
-  }>
-}
+type LineageFixture = ReturnType<typeof restoreLineageFixture>
 
 const {
   restoreRuntimeFixture,
@@ -46,11 +34,6 @@ const {
     dataVerifiedAt: string
   }): RuntimeFixture
 } = await import(new URL('../build-receipt-fixture.ts', import.meta.url).href)
-const {
-  restoreLineageFixture,
-}: {
-  restoreLineageFixture(directory: string, targetPlan: RuntimeFixture['targetPlan']): LineageFixture
-} = await import(new URL('../restore-lineage-fixture.mjs', import.meta.url).href)
 
 type DatasetAuthority = RestoreReporter['datasetAuthority']
 type FixtureDatasetAuthority = (...args: Parameters<DatasetAuthority>) => {

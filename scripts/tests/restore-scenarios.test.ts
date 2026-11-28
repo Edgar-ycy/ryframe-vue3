@@ -1,89 +1,33 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { sha256 } from '../build-source-inventory.ts'
+import type { verifyRestoreDatasetAuthority } from '../restore-dataset.ts'
 import { requiredScenarios } from '../restore-proof.ts'
-import { realTestSelection, restoreSpecs } from '../restore-scenarios.ts'
 import {
-  b0BuildSources,
-  legacyB0FrontendBuild,
-  restoreRuntimeFixture,
-} from './build-receipt-fixture.ts'
-import { restoreLineageFixture } from './restore-lineage-fixture.mjs'
+  realTestSelection,
+  restoreSpecs,
+  type RestoreBrowserEnvironment,
+} from '../restore-scenarios.ts'
+import { b0BuildSources, legacyB0FrontendBuild } from './build-receipt-fixture.ts'
+import { restoreScenarioFixture } from './restore-scenario-fixture.ts'
 
 const root = path.resolve(import.meta.dirname, '../..')
 
-function restoreFixture(t, options = {}) {
-  const local = path.resolve('.local-tests/node-unit')
-  mkdirSync(local, { recursive: true })
-  const directory = mkdtempSync(path.join(local, 'restore-selection-'))
-  t.after(() => rmSync(directory, { recursive: true, force: true }))
-  const value = restoreRuntimeFixture({ directory, ...options })
-  const coordinator = path.join(directory, 'coordinator')
-  const verifier = path.join(directory, 'verifier')
-  for (const item of [
-    coordinator,
-    verifier,
-    value.paths.backendProductRoot,
-    value.paths.backendExecutionRoot,
-    value.paths.frontendRoot,
-  ])
-    mkdirSync(item, { recursive: true })
-  const targetPlan = path.join(directory, 'target-plan.json')
-  const runtimeReceipt = path.join(directory, 'runtime.json')
-  const lineage = restoreLineageFixture(directory, value.targetPlan)
-  writeFileSync(value.paths.bindings, value.bindingsBytes)
-  writeFileSync(targetPlan, lineage.bytes)
-  writeFileSync(runtimeReceipt, value.runtimeBytes)
-  const authority = {
-    format_version: 1,
-    kind: 'restore-dataset-authority',
-    runtime: {
-      path: runtimeReceipt,
-      bytes: value.runtimeBytes.byteLength,
-      sha256: sha256(value.runtimeBytes),
-    },
-    target_plan: {
-      path: targetPlan,
-      bytes: lineage.bytes.byteLength,
-      sha256: sha256(lineage.bytes),
-    },
-    source_generation: lineage.sourceGeneration,
-    dataset_lineage: lineage.datasetLineage,
-    target: {
-      scope_id: value.bindings.record.plan.scope_id,
-      api_url: new URL(value.runtime.endpoints.api).origin,
-      frontend_url: value.runtime.endpoints.frontend,
-    },
-    execution_backend: value.paths.backendExecutionRoot,
-  }
-  const tool = {
-    root: verifier,
-    executable: path.join(verifier, 'registered-xtask'),
-    verifyUnchanged() {},
-  }
+type RestoreFixtureOptions = Parameters<typeof restoreScenarioFixture>[1]
+type AuthorityInput = Parameters<typeof verifyRestoreDatasetAuthority>[0]
+
+function restoreFixture(t: TestContext, options?: RestoreFixtureOptions) {
+  const value = restoreScenarioFixture(t, options)
   return {
     ...value,
-    authority,
-    datasetAuthority: (input) => {
+    datasetAuthority(input: AuthorityInput) {
       assert.equal(Object.hasOwn(input, 'python'), false)
-      assert.equal(input.tool, tool)
-      assert.equal(input.backendRoot, coordinator)
-      return { authority, lineage: lineage.lineage }
-    },
-    lineage,
-    tool,
-    restore: {
-      bindings: value.paths.bindings,
-      targetPlan,
-      runtimeReceipt,
-      coordinatorDir: coordinator,
-      coordinatorSha: 'd'.repeat(40),
-      verifierDir: verifier,
-      verifierSha: 'e'.repeat(40),
-      runnerSha: 'f'.repeat(40),
+      assert.equal(input.tool, value.tool)
+      assert.equal(input.backendRoot, value.restore.coordinatorDir)
+      return { authority: value.authority, lineage: value.lineage.lineage }
     },
   }
 }
@@ -103,8 +47,8 @@ test('B0 原产品前端与当前 runner 分离并绑定内嵌构建和全部运
     ...b0BuildSources,
     frontendBuildReceipt: legacyB0FrontendBuild,
   })
-  const calls = []
-  const checkout = (directory, sha, label) => {
+  const calls: { directory: string; sha: string; label: string | undefined }[] = []
+  const checkout = (directory: string, sha: string, label?: string) => {
     calls.push({ directory, sha, label })
     return path.resolve(directory)
   }
@@ -196,7 +140,11 @@ test('恢复专用套件登记全部且仅一次业务证明场景', async () =>
 
 test('恢复输入、fixture 与场景来源在配置副作用前失败关闭', (t) => {
   const value = restoreFixture(t)
-  const select = (restore, fixture = 'core', source = root) =>
+  const select = (
+    restore: RestoreBrowserEnvironment & { unknown?: boolean; python?: string },
+    fixture = 'core',
+    source = root,
+  ) =>
     realTestSelection(
       restore,
       fixture,

@@ -26,20 +26,6 @@ test('证明绑定完整真实测试结果、数据验证时刻、运行收据�
   assert.equal(result.dataset_lineage_sha256, value.datasetLineage.sha256)
 })
 
-test('B0 业务证明区分备份、产品、执行与适配来源', () => {
-  const value = fixture({
-    backupSourceSha: 'a'.repeat(40),
-    ...b0BuildSources,
-    frontendBuildReceipt: legacyB0FrontendBuild,
-  })
-  const proof = buildRestoreProof(value)
-  assert.equal(proof.backup_source_sha, 'a'.repeat(40))
-  assert.equal(proof.backend_product_sha, b0BuildSources.backendProductSha)
-  assert.equal(proof.backend_execution_sha, b0BuildSources.backendExecutionSha)
-  assert.equal(proof.frontend_sha, b0BuildSources.frontendSha)
-  assert.equal(proof.backend_adapter_contract, 'legacy-stable-readiness-b0-v1')
-})
-
 test('runner、协调器与 verifier 必须使用精确源码路径和 SHA', () => {
   for (const change of [
     (value) => {
@@ -92,6 +78,11 @@ test('测试 sidecar 绑定运行副本、目标计划、五类来源和执行�
     frontendBuildReceipt: legacyB0FrontendBuild,
   })
   const evidence = buildRestoreEvidence(value)
+  assert.equal(evidence.proof.backup_source_sha, 'a'.repeat(40))
+  assert.equal(evidence.proof.backend_product_sha, b0BuildSources.backendProductSha)
+  assert.equal(evidence.proof.backend_execution_sha, b0BuildSources.backendExecutionSha)
+  assert.equal(evidence.proof.frontend_sha, b0BuildSources.frontendSha)
+  assert.equal(evidence.proof.backend_adapter_contract, 'legacy-stable-readiness-b0-v1')
   assert.deepEqual(
     Object.keys(evidence.proof).sort(),
     [

@@ -103,27 +103,24 @@ test('失败、跳过、重跑和缺失场景不能生成成功恢复证明', ()
         scenarios: requiredScenarios.filter((name) => name !== 'restored-data'),
       },
     ],
-    [
-      {
-        title: ['重复'],
-        status: 'passed',
-        retry: 0,
-        scenarios: [...requiredScenarios, 'login'],
-      },
-    ],
-    [
-      {
-        title: ['未知'],
-        status: 'passed',
-        retry: 0,
-        scenarios: [...requiredScenarios, 'unknown'],
-      },
-    ],
     [],
   ]) {
     const value = fixture()
     value.runs = changed
     assert.throws(() => buildRestoreProof(value))
+  }
+  for (const [title, scenario] of [
+    ['重复', requiredScenarios[0]],
+    ['未知', 'unknown'],
+  ]) {
+    const value = fixture()
+    value.runs[0].title = [title]
+    value.runs[0].scenarios = [...requiredScenarios.slice(0, -1), scenario]
+    assert.throws(
+      () => buildRestoreProof(value),
+      { message: '恢复业务验收场景缺失、重复或未知：restored-data' },
+      title,
+    )
   }
   const value = fixture()
   value.status = 'timedout'

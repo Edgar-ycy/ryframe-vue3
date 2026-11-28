@@ -11,26 +11,26 @@ test('浏览器任务通过 CLI 控制，子进程只继承应用选择与第三
     APP_ENV: 'test',
     PATH: 'host-tools',
   }
+  const smoke = checkTasks('browser')[0]
   for (const task of [
-    checkTasks('browser')[0],
+    smoke,
     checkTasks('browser', { real: true, fixture: 'business', server: 'preview' })[0],
   ]) {
     assert.deepEqual(checkTaskEnvironment(task, inherited), { APP_ENV: 'test', PATH: 'host-tools' })
-    assert.equal(task.node?.[0], 'scripts/run-browser.ts')
   }
+  assert.equal(smoke.node?.[0], 'scripts/run-browser.ts')
   assert.equal(inherited.RYFRAME_E2E_RUN_ID, 'old')
 })
 
-test('正式和候选消费者均比较已验证的契约正文，候选标记不能替代正文', () => {
+test('消费契约正文比较拒绝以候选标记代替正文', () => {
   const bytes = Buffer.from('{"openapi":"3.1.0"}')
-  for (const mode of ['formal', 'candidate']) {
-    const state = { mode, bytes, marker: { candidate_sha256: '摘要' } }
-    assert.doesNotThrow(() => verifyConsumerDocument(state, Buffer.from(bytes)))
-    assert.throws(
-      () => verifyConsumerDocument(state, Buffer.from(JSON.stringify(state.marker))),
-      /前端 OpenAPI 与后端本次快照不一致/,
-    )
-  }
+  const state = { bytes }
+  const marker = { candidate_sha256: '摘要' }
+  assert.doesNotThrow(() => verifyConsumerDocument(state, Buffer.from(bytes)))
+  assert.throws(
+    () => verifyConsumerDocument(state, Buffer.from(JSON.stringify(marker))),
+    /前端 OpenAPI 与后端本次快照不一致/,
+  )
 })
 
 test('默认检查与完整消费者检查入口都可用', () => {

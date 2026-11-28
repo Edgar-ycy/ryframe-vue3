@@ -4,7 +4,7 @@ import type { RestoreDatasetAuthorityRecord } from './restore-dataset-record.ts'
 import { verifyRestoreDatasetAuthority } from './restore-dataset.ts'
 import { restoreProofBindings } from './restore-proof-bindings.ts'
 import { inspectRestoreRuntimeReceipt, restoreRuntimeBinding } from './restore-runtime-receipt.ts'
-import { evidenceDirectory, evidenceFile, verifiedCheckout } from './restore-verification.mjs'
+import { evidenceDirectory, evidenceFile, verifiedCheckout } from './restore-verification.ts'
 import type { BoundWorkerTool } from './worker-tool.ts'
 
 export interface RestoreBrowserEnvironment {

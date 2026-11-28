@@ -18,7 +18,7 @@ import {
   evidenceFile,
   verifiedCheckout,
   verifyRuntime,
-} from './restore-verification.mjs'
+} from './restore-verification.ts'
 import { bindWorkerTool } from './worker-tool.ts'
 import type { RealBrowserEnvironment } from './real-browser-environment.mjs'
 import type { realTestSelection, RestoreEvidenceDescriptor } from './restore-scenarios.ts'

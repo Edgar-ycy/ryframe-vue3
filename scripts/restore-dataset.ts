@@ -17,7 +17,7 @@ import {
 } from './restore-dataset-record.ts'
 import { restoreProofBindings } from './restore-proof-bindings.ts'
 import { inspectRestoreRuntimeReceipt, restoreRuntimeBinding } from './restore-runtime-receipt.ts'
-import { evidenceDirectory, evidenceFile, verifiedCheckout } from './restore-verification.mjs'
+import { evidenceDirectory, evidenceFile, verifiedCheckout } from './restore-verification.ts'
 import { toolProcessEnvironment } from './tool-inputs.ts'
 import { invokeWorkerTool, type BoundWorkerTool } from './worker-tool.ts'
 import { parseXtaskJsonReceipt } from './xtask-receipt.ts'

@@ -2,7 +2,7 @@ import { closeSync, existsSync, fsyncSync, openSync, writeFileSync } from 'node:
 import path from 'node:path'
 import type { FullResult, Reporter, TestCase, TestResult } from '@playwright/test/reporter'
 
-import { evidenceDirectory } from './restore-verification.mjs'
+import { evidenceDirectory } from './restore-verification.ts'
 
 export const requiredBusinessScenarios = Object.freeze([
   'shared-migration',

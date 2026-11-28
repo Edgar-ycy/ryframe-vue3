@@ -9,7 +9,7 @@ import {
   restoreDatasetEvidence,
 } from '../restore-dataset-record.ts'
 import { verifyRestoreDatasetAuthority, verifyRestoredDataset } from '../restore-dataset.ts'
-import { evidenceFile } from '../restore-verification.mjs'
+import { evidenceFile } from '../restore-verification.ts'
 import { fixture } from './restore-dataset-fixture.mjs'
 
 test('登记原生工具只读预检绑定当前输入并返回递归冻结的权威', () => {

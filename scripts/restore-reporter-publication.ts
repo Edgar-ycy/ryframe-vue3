@@ -1,6 +1,6 @@
 import { existsSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { evidenceDirectory } from './restore-verification.mjs'
+import { evidenceDirectory } from './restore-verification.ts'
 
 export function proofPaths(restoreId: string) {
   const root = evidenceDirectory(path.resolve('.local-tests/playwright-real'), '恢复证明输出目录')

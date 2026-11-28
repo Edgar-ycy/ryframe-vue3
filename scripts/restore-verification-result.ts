@@ -1,16 +1,41 @@
-import { toolProcessEnvironment } from './tool-inputs.ts'
-import { execFileSync } from 'node:child_process'
-import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
-import { sha256 } from './build-source-inventory.ts'
-import { restoreProofBindings } from './restore-proof-bindings.ts'
+import { exactObject as requireFields, hex as validHex, sha256 } from './build-source-inventory.ts'
 import {
-  inspectRestoreRuntimeReceipt,
-  restoreRuntimeBinding,
+  type RestoreDocumentDescriptor,
+  type RestoreRuntimeAuthority,
+  type RestoreRuntimeExpectation,
   verifyRestoreRuntimeReceipt,
 } from './restore-runtime-receipt.ts'
 import { parseXtaskJsonReceipt } from './xtask-receipt.ts'
-import { invokeWorkerTool } from './worker-tool.ts'
+
+type EvidenceInput = { path: string; bytes: Uint8Array }
+type BuildRole = 'backend_build' | 'frontend_build' | 'launch'
+type ProcessRole = 'api' | 'worker' | 'frontend'
+
+interface RuntimeProcess {
+  identity: { pid: number; started: string; executable: string }
+  receipt_path: string
+  receipt_sha256: string
+}
+
+type RuntimeArtifact = Omit<RestoreDocumentDescriptor, 'path'> & { executable: string }
+type RuntimeReceipt = Record<string, unknown> & {
+  paths: Record<
+    BuildRole | 'bindings' | 'backend_product_root' | 'backend_execution_root' | 'frontend_root',
+    string
+  >
+  digests: Record<BuildRole, string>
+  processes: Record<ProcessRole, RuntimeProcess>
+  backend: { artifacts: Record<'api' | 'worker', RuntimeArtifact> }
+  frontend: { files: RestoreDocumentDescriptor[] }
+}
+
+interface VerificationInput {
+  runtime: EvidenceInput
+  binding: EvidenceInput
+  expected: RestoreRuntimeExpectation
+  roots: { product: string; execution: string; frontend: string }
+}
 
 const verificationFields = [
   'format_version',
@@ -25,101 +50,56 @@ const verificationFields = [
   'processes',
   'api_readiness',
   'frontend',
-]
+] as const
 
-function samePath(left, right) {
-  const normalize = (value) =>
+export function samePath(left: string, right: string): boolean {
+  const normalize = (value: string) =>
     process.platform === 'win32' ? path.normalize(value).toLowerCase() : path.normalize(value)
   return normalize(left) === normalize(right)
 }
 
-function absolutePath(value, label) {
-  if (typeof value !== 'string' || !path.isAbsolute(value))
-    throw new Error(`${label}必须使用明确绝对路径`)
-  return path.resolve(value)
-}
-
-export function evidenceFile(value, label) {
-  const resolved = absolutePath(value, label)
-  const stat = lstatSync(resolved)
-  if (stat.isSymbolicLink() || !stat.isFile() || stat.size === 0 || stat.size > 16 * 1024 * 1024)
-    throw new Error(`${label}必须是 16 MiB 内的非空普通文件`)
-  const canonical = realpathSync.native(resolved)
-  if (!samePath(canonical, resolved)) throw new Error(`${label}不能通过链接或别名路径访问`)
-  return { path: canonical, bytes: readFileSync(canonical) }
-}
-
-export function evidenceDirectory(value, label) {
-  const resolved = absolutePath(value, label)
-  const stat = lstatSync(resolved)
-  if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`${label}必须是实际目录`)
-  const canonical = realpathSync.native(resolved)
-  if (!samePath(canonical, resolved)) throw new Error(`${label}不能通过链接或别名路径访问`)
-  return canonical
-}
-
-/** 核验测试 runner 或产品源码使用预期提交的干净仓库根。 */
-export function verifiedCheckout(directory, sha, label = '源码目录', execute = execFileSync) {
-  const root = evidenceDirectory(directory, label)
-  if (!validHex(sha, 40)) throw new Error(`${label}缺少精确提交 SHA`)
-  const git = (...args) =>
-    execute('git', ['-C', root, ...args], { encoding: 'utf8', windowsHide: true }).trim()
-  if (
-    !samePath(realpathSync.native(git('rev-parse', '--show-toplevel')), root) ||
-    git('rev-parse', 'HEAD') !== sha ||
-    git('status', '--porcelain', '--untracked-files=all')
-  )
-    throw new Error(`${label}必须是预期 SHA 的干净仓库根目录`)
-  return root
-}
-
-function exactObject(value, fields, label) {
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    Object.keys(value).sort().join('\0') !== [...fields].sort().join('\0')
-  )
-    throw new Error(`${label}字段必须精确匹配当前格式`)
+function exactObject<Key extends string>(value: unknown, fields: readonly Key[], label: string) {
+  requireFields(value, fields, `${label}字段必须精确匹配当前格式`)
   return value
 }
 
-function validHex(value, size = 64) {
-  return typeof value === 'string' && new RegExp(`^[a-f0-9]{${size}}$`, 'u').test(value)
-}
-
-function pathDigest(value, label) {
-  const result = exactObject(value, ['path', 'sha256'], label)
-  if (typeof result.path !== 'string' || !path.isAbsolute(result.path) || !validHex(result.sha256))
+function pathDigest(value: unknown, label: string) {
+  const { path: filename, sha256 } = exactObject(value, ['path', 'sha256'], label)
+  if (typeof filename !== 'string' || !path.isAbsolute(filename) || !validHex(sha256, 64))
     throw new Error(`${label}路径或摘要无效`)
-  return result
+  return { path: filename, sha256 }
 }
 
-function exactValues(value, expected, label) {
+function exactValues(value: unknown, expected: Record<string, unknown>, label: string): void {
   const result = exactObject(value, Object.keys(expected), label)
   if (Object.entries(expected).some(([field, expectedValue]) => result[field] !== expectedValue))
     throw new Error(`${label}与权威恢复上下文不一致`)
 }
 
-function artifactDescriptor(value, label) {
+function artifactDescriptor(value: unknown, label: string): RestoreDocumentDescriptor {
   const result = exactObject(value, ['path', 'bytes', 'sha256'], label)
   if (
     typeof result.path !== 'string' ||
     !path.isAbsolute(result.path) ||
     !Number.isInteger(result.bytes) ||
-    result.bytes < 0 ||
-    !validHex(result.sha256)
+    (result.bytes as number) < 0 ||
+    !validHex(result.sha256, 64)
   )
     throw new Error(`${label}无效`)
-  return result
+  return result as RestoreDocumentDescriptor
 }
 
-function processObservation(value, expectedProcess, expectedArtifact, label) {
+function processObservation(
+  value: unknown,
+  expectedProcess: RuntimeProcess,
+  expectedArtifact: RuntimeArtifact | undefined,
+  label: string,
+) {
   const result = exactObject(value, ['identity', 'process_receipt', 'executable'], label)
   const identity = exactObject(result.identity, ['pid', 'started', 'executable'], `${label}身份`)
   if (
     !Number.isInteger(identity.pid) ||
-    identity.pid <= 1 ||
+    (identity.pid as number) <= 1 ||
     typeof identity.started !== 'string' ||
     !identity.started ||
     typeof identity.executable !== 'string' ||
@@ -144,27 +124,32 @@ function processObservation(value, expectedProcess, expectedArtifact, label) {
   return processReceipt
 }
 
-function validFrontendFile(value, expected, previous) {
+function validFrontendFile(
+  value: unknown,
+  expected: RestoreDocumentDescriptor,
+  previous: string,
+): string {
   const file = exactObject(value, ['path', 'bytes', 'sha256'], '运行核验前端文件')
-  const parts = typeof file.path === 'string' ? file.path.split('/') : []
+  const relative = file.path as string
+  const parts = typeof relative === 'string' ? relative.split('/') : []
   if (
     parts.length === 0 ||
     parts.some((part) => !part || part === '.' || part === '..') ||
-    file.path.includes('\\') ||
-    file.path.startsWith('/') ||
-    file.path <= previous ||
+    relative.includes('\\') ||
+    relative.startsWith('/') ||
+    relative <= previous ||
     !Number.isInteger(file.bytes) ||
-    file.bytes < 0 ||
-    !validHex(file.sha256) ||
+    (file.bytes as number) < 0 ||
+    !validHex(file.sha256, 64) ||
     file.path !== expected.path ||
     file.bytes !== expected.bytes ||
     file.sha256 !== expected.sha256
   )
     throw new Error('运行核验前端文件必须与运行收据中的有序生产文件一致')
-  return file.path
+  return relative
 }
 
-function verificationBindings(authority) {
+function verificationBindings(authority: RestoreRuntimeAuthority) {
   return {
     restore: {
       id: authority.restore_id,
@@ -188,27 +173,31 @@ function verificationBindings(authority) {
   }
 }
 
-function verificationResult(output, { runtime, binding, expected, roots }) {
-  let value
+export function verificationResult(
+  output: string,
+  { runtime, binding, expected, roots }: VerificationInput,
+): string {
+  let parsed: unknown
   try {
-    value = parseXtaskJsonReceipt(output)
+    parsed = parseXtaskJsonReceipt(output)
   } catch {
     throw new Error('运行产物核验未返回单一 JSON 结果')
   }
-  exactObject(value, verificationFields, '运行产物核验结果')
+  const value = exactObject(parsed, verificationFields, '运行产物核验结果')
   if (
     value.format_version !== 1 ||
     value.kind !== 'restore-runtime-verification' ||
     value.status !== 'verified' ||
-    !validHex(value.runtime_receipt_sha256)
+    !validHex(value.runtime_receipt_sha256, 64)
   )
     throw new Error('运行产物核验未返回完整有效的 verified 结果')
-  const { digest, receipt: runtimeReceipt } = verifyRestoreRuntimeReceipt({
+  const { digest, receipt } = verifyRestoreRuntimeReceipt({
     bytes: runtime.bytes,
     verifiedDigest: value.runtime_receipt_sha256,
     bindingsBytes: binding.bytes,
     expected,
   })
+  const runtimeReceipt = receipt as RuntimeReceipt
   if (
     !samePath(runtimeReceipt.paths.bindings, binding.path) ||
     !samePath(runtimeReceipt.paths.backend_product_root, roots.product) ||
@@ -220,7 +209,7 @@ function verificationResult(output, { runtime, binding, expected, roots }) {
   if (!samePath(bindings.path, binding.path) || bindings.sha256 !== sha256(binding.bytes))
     throw new Error('运行产物核验 bindings 与本次输入不一致')
   const bindingsExpected = verificationBindings(expected.authority)
-  for (const field of Object.keys(bindingsExpected)) {
+  for (const field of Object.keys(bindingsExpected) as (keyof typeof bindingsExpected)[]) {
     exactValues(runtimeReceipt[field], bindingsExpected[field], `运行收据 ${field}`)
     exactValues(value[field], bindingsExpected[field], `运行核验 ${field}`)
   }
@@ -279,8 +268,8 @@ function verificationResult(output, { runtime, binding, expected, roots }) {
   if (
     readiness.status !== 'ready' ||
     readiness.mysql !== 'up' ||
-    !['up', 'optional_degraded'].includes(readiness.redis) ||
-    !['up', 'not_required'].includes(readiness.object_storage)
+    !['up', 'optional_degraded'].includes(readiness.redis as string) ||
+    !['up', 'not_required'].includes(readiness.object_storage as string)
   )
     throw new Error('运行产物核验 API readiness 无效')
 
@@ -303,90 +292,5 @@ function verificationResult(output, { runtime, binding, expected, roots }) {
   }
   if (!frontendFiles.has('index.html') || !frontendFiles.has('.vite/manifest.json'))
     throw new Error('运行产物核验前端结果缺少生产首页或 Vite manifest')
-  return digest
-}
-
-export function verifyRuntime(
-  { receipt, bindings, targetPlan, backend, frontend, baseURL, tool },
-  execute = execFileSync,
-  environment = process.env,
-) {
-  const runtime = evidenceFile(receipt, '运行产物收据')
-  const binding = evidenceFile(bindings, '恢复绑定收据')
-  const target = evidenceFile(targetPlan, '恢复目标计划')
-  const backendRoot = evidenceDirectory(backend, '后端源码目录')
-  const frontendRoot = evidenceDirectory(frontend, '前端源码目录')
-  if (typeof baseURL !== 'string' || !baseURL.trim() || baseURL !== baseURL.trim())
-    throw new Error('浏览器地址不能为空或包含首尾空白')
-  const { record, manifest } = restoreProofBindings(binding.bytes)
-  const expected = restoreRuntimeBinding({
-    record,
-    manifest,
-    targetPlanBytes: target.bytes,
-    frontendEndpoint: baseURL,
-  })
-  inspectRestoreRuntimeReceipt({
-    bytes: runtime.bytes,
-    bindingsBytes: binding.bytes,
-    expected,
-  })
-  const roots = {
-    product: evidenceDirectory(expected.roots.source_backend, '后端产品源码目录'),
-    execution: evidenceDirectory(expected.roots.execution_backend, '后端执行源码目录'),
-    frontend: evidenceDirectory(expected.roots.frontend, '前端运行源码目录'),
-  }
-  if (!samePath(roots.frontend, frontendRoot))
-    throw new Error('恢复目标计划没有绑定当前前端源码目录')
-  const authority = expected.authority
-  const result = invokeWorkerTool(
-    tool,
-    [
-      'check',
-      'recovery',
-      'runtime',
-      'verify',
-      '--source-backend',
-      roots.execution,
-      '--source-frontend',
-      roots.frontend,
-      '--receipt',
-      runtime.path,
-      '--bindings',
-      binding.path,
-      ...(authority.backend_adapter_contract === null
-        ? []
-        : [
-            '--adapter-contract',
-            authority.backend_adapter_contract,
-            '--product-backend',
-            roots.product,
-          ]),
-    ],
-    {
-      cwd: backendRoot,
-      encoding: 'utf8',
-      env: toolProcessEnvironment(environment),
-      windowsHide: true,
-      timeout: 60_000,
-      maxBuffer: 16 * 1024 * 1024,
-      input: JSON.stringify(authority),
-    },
-    execute,
-  )
-  const digest = verificationResult(result, {
-    runtime,
-    binding,
-    expected,
-    roots,
-  })
-  const runtimeAfter = evidenceFile(runtime.path, '运行产物收据')
-  const bindingAfter = evidenceFile(binding.path, '恢复绑定收据')
-  const targetAfter = evidenceFile(target.path, '恢复目标计划')
-  if (
-    !runtime.bytes.equals(runtimeAfter.bytes) ||
-    !binding.bytes.equals(bindingAfter.bytes) ||
-    !target.bytes.equals(targetAfter.bytes)
-  )
-    throw new Error('运行产物核验期间输入收据发生变化')
   return digest
 }

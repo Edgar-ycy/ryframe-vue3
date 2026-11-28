@@ -4,7 +4,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { sha256 } from '../build-source-inventory.ts'
 import { restoreRuntimeBinding } from '../restore-runtime-receipt.ts'
-import { evidenceFile, verifiedCheckout, verifyRuntime } from '../restore-verification.mjs'
+import { evidenceFile, verifiedCheckout, verifyRuntime } from '../restore-verification.ts'
 import {
   b0BuildSources,
   jsonBytes,

@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
-import { evidenceFile } from './restore-verification.mjs'
+import { evidenceFile } from './restore-verification.ts'
 
 export interface RestoreLineageTenant {
   tenant_id: string

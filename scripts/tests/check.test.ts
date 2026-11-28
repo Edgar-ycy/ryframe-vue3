@@ -16,7 +16,7 @@ test('浏览器任务通过 CLI 控制，子进程只继承应用选择与第三
     checkTasks('browser', { real: true, fixture: 'business', server: 'preview' })[0],
   ]) {
     assert.deepEqual(checkTaskEnvironment(task, inherited), { APP_ENV: 'test', PATH: 'host-tools' })
-    assert.equal(task.node[0], 'scripts/run-browser.ts')
+    assert.equal(task.node?.[0], 'scripts/run-browser.ts')
   }
   assert.equal(inherited.RYFRAME_E2E_RUN_ID, 'old')
 })
@@ -45,9 +45,11 @@ test('默认检查与完整消费者检查入口都可用', () => {
 
 test('生成页面计划选择受管真实 core 入口并拒绝混入其他阶段或业务套件', () => {
   const options = parseArguments(['--stage', 'browser', '--real', '--generated', '--plan'])
+  assert.ok(options.real)
   assert.equal(options.fixture, 'core')
   assert.equal(options.generated, true)
-  assert.deepEqual(checkTasks(options.stage, options)[0].node, [
+  const tasks = checkTasks(options.stage, options)[0].node
+  assert.deepEqual(tasks, [
     'scripts/run-browser.ts',
     '--generated',
     '--real',
@@ -65,7 +67,7 @@ test('生成页面计划选择受管真实 core 入口并拒绝混入其他阶�
     'generated-catalog-page.spec.ts',
   ])
   assert.deepEqual(checkTasks('browser', selected)[0].node, [
-    ...checkTasks(options.stage, options)[0].node,
+    ...tasks,
     '--spec',
     'generated-catalog-page.spec.ts',
   ])
@@ -88,7 +90,7 @@ test('生成页面计划选择受管真实 core 入口并拒绝混入其他阶�
     [{}, /spec/u],
     [{ ...options, generated: false }, /spec/u],
     [{ ...options, fixture: 'business' }, /generated/u],
-  ])
+  ] as const)
     assert.throws(() => checkTasks('browser', { ...invalid, spec: selected.spec }), reason)
   assert.throws(() => checkTasks('unit', selected), /generated|spec/u)
   for (const args of [
@@ -129,13 +131,17 @@ test('完整检查不能与显式阶段混用，并拒绝缺失或未知参数',
 
 test('计划与执行共用任务图，完整门禁包含静态、类型、覆盖率和构建', () => {
   assert.deepEqual(parseArguments(['--full', '--plan']), { full: true, stage: 'full', plan: true })
-  assert.deepEqual(checkTasks('full'), ['contract', 'static', 'unit', 'build'].flatMap(checkTasks))
+  const stages = ['contract', 'static', 'unit', 'build'] as const
+  assert.deepEqual(
+    checkTasks('full'),
+    stages.flatMap((stage) => checkTasks(stage)),
+  )
   assert.equal(
     checkTasks('full').some((task) => task.name === 'browser-smoke'),
     false,
   )
   assert.equal(checkTasks('browser')[0].name, 'browser-smoke')
-  assert.throws(() => checkTasks('missing'), /未知检查阶段/)
+  assert.throws(() => checkTasks('missing' as Parameters<typeof checkTasks>[0]), /未知检查阶段/)
 })
 
 test('真实业务浏览器计划与执行共用明确的配置与运行绑定', () => {
@@ -203,7 +209,7 @@ test('显式 ctx 追加一次 contract 证明，完整门禁保持原任务和 u
     proof,
     ...checkTasks('full').slice(1),
   ])
-  for (const stage of ['unit', 'contract', 'full']) {
+  for (const stage of ['unit', 'contract', 'full'] as const) {
     assert.ok(!checkTasks(stage).some((task) => task.name === 'consumer-proof'))
   }
   assert.deepEqual(checkTasks('unit')[0].node, ['--test', 'scripts/tests/*.test.{mjs,ts,mts}'])

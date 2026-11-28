@@ -8,7 +8,7 @@ import {
   b0BuildSources,
   legacyB0FrontendBuild,
   restoreRuntimeFixture,
-} from './build-receipt-fixture.mjs'
+} from './build-receipt-fixture.ts'
 
 function fixture(options = {}) {
   const value = restoreRuntimeFixture({

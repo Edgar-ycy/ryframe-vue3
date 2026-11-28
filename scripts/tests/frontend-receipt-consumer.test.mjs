@@ -8,7 +8,7 @@ import {
   jsonBytes,
   legacyB0FrontendBuild,
   restoreRuntimeFixture,
-} from './build-receipt-fixture.mjs'
+} from './build-receipt-fixture.ts'
 
 function verifyFixture(value) {
   const expected = restoreRuntimeBinding({

@@ -2,11 +2,18 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { identitySourcePath, prepareBuildIdentity, readBuildIdentity } from '../build-identity.ts'
-import { fixture, buildEnvironment } from './restore-build-fixture.mjs'
 import { runBuild } from '../build.ts'
 import { loadFrontendConfiguration } from '../frontend-tool-config.ts'
+
+const {
+  fixture,
+  buildEnvironment,
+}: {
+  fixture(t: TestContext): string
+  buildEnvironment(root: string): NodeJS.ProcessEnv
+} = await import(new URL('./restore-build-fixture.mjs', import.meta.url).href)
 
 test('身份缺省 development，普通构建原子写受管文件并清除先前正式值', (t) => {
   const root = fixture(t)
@@ -14,9 +21,11 @@ test('身份缺省 development，普通构建原子写受管文件并清除先�
   const head = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
   const formal = prepareBuildIdentity(root, head)
   assert.equal(formal.frontend_commit, head)
+  assert.ok(formal.source_file)
   assert.equal(formal.source_file.path, identitySourcePath)
   const ordinary = prepareBuildIdentity(root)
   assert.equal(ordinary.frontend_commit, 'development')
+  assert.ok(ordinary.source_file)
   assert.notEqual(ordinary.source_file.sha256, formal.source_file.sha256)
   assert.deepEqual(fs.readdirSync(path.join(root, '.local-tests/build')), ['source.json'])
 })
@@ -46,6 +55,7 @@ test('身份坏文件、未知字段、非法 UTF-8、旧 env 形状及链接均
     assert.throws(
       () => prepareBuildIdentity(root),
       (error) => {
+        assert.ok(error instanceof Error)
         assert.doesNotMatch(error.message, /PRIVATE-SENTINEL/u)
         return /身份/u.test(error.message)
       },
@@ -90,7 +100,7 @@ test('real 非空 origin 在身份、类型检查、构建和收据副作用前�
 test('普通 wrapper 在实际任务前写 development，APP_ENV 不从 production mode 推导', (t) => {
   const root = fixture(t)
   const environment = buildEnvironment(root)
-  const tasks = []
+  const tasks: string[] = []
   runBuild(
     root,
     { real: false, plan: false },
@@ -125,6 +135,7 @@ test('构建入口在任务执行前拒绝缺失、非法及混入私有字段�
     assert.throws(
       () => runBuild(root, { real: true }, options),
       (error) => {
+        assert.ok(error instanceof Error)
         assert.doesNotMatch(error.message, /PRIVATE-SENTINEL|禁止副作用/u)
         return /公开配置/u.test(error.message)
       },
@@ -144,6 +155,7 @@ test('原子身份写入失败保留目标前像与临时现场，错误不回�
   assert.throws(
     () => prepareBuildIdentity(root),
     (error) => {
+      assert.ok(error instanceof Error)
       assert.match(error.message, /IO EACCES.*现场/u)
       assert.doesNotMatch(error.message, /PRIVATE-SENTINEL/u)
       return true

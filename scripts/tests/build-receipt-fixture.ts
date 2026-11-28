@@ -2,108 +2,14 @@ import { b0Adapter, b0AdapterEvidence } from '../restore-b0-adapter.ts'
 import path from 'node:path'
 
 import { canonicalDigest, sha256 } from '../build-source-inventory.ts'
+import {
+  artifactFactory,
+  backendBuild,
+  frontendBuild,
+  type FixtureBuildFile,
+} from './build-artifact-receipt-fixture.ts'
 
-const emptyGroup = () => ({ sha256: canonicalDigest([]), files: [] })
-
-function inventory(head) {
-  return {
-    source: {
-      snapshot: { head, patch_sha256: 'd'.repeat(64), files: [], clean: true },
-      worktree_fingerprint: `sha256:${'1'.repeat(64)}`,
-    },
-    files: [],
-    guard: { head, index_sha256: '2'.repeat(64), modes_sha256: '3'.repeat(64) },
-  }
-}
-
-const backendBuildJobs = '1'
-
-function backendCommand(role) {
-  const [feature, name] = role === 'api' ? ['bin-api', 'ryframe'] : ['bin-worker', 'ryframe-worker']
-  return [
-    'cargo',
-    'build',
-    '--locked',
-    '-p',
-    'ryframe',
-    '--no-default-features',
-    '--features',
-    feature,
-    '--bin',
-    name,
-    '--jobs',
-    backendBuildJobs,
-    '--message-format=json',
-  ]
-}
-
-export function backendBuild(head, artifact) {
-  return {
-    format_version: 2,
-    kind: 'restore-backend-build',
-    sources: {
-      product: { api: emptyGroup(), worker: emptyGroup() },
-      tools: emptyGroup(),
-      full: inventory(head),
-    },
-    build: {
-      commands: { api: backendCommand('api'), worker: backendCommand('worker') },
-      profile: 'dev',
-      target: 'x86_64-pc-windows-msvc',
-      jobs: backendBuildJobs,
-      toolchain: { cargo: 'cargo 1.91.0', rustc: 'rustc 1.91.0\nhost: x86_64-pc-windows-msvc' },
-      environment: { variables: [], sha256: canonicalDigest([]) },
-    },
-    artifacts: {
-      api: artifact('api', '3'.repeat(64)),
-      worker: artifact('worker', '4'.repeat(64)),
-    },
-  }
-}
-
-export function frontendBuild(head, files) {
-  return {
-    format_version: 3,
-    kind: 'restore-frontend-build',
-    sources: {
-      product: { frontend: emptyGroup() },
-      tools: emptyGroup(),
-      full: inventory(head),
-    },
-    build: {
-      command: ['vite', 'build'],
-      mode: 'production',
-      target: 'vite-default',
-      toolchain: {
-        node: 'v24.0.0',
-        pnpm: { pinned: '11.20.0', observed: '11.20.0' },
-        vite: '7.1.7',
-      },
-      configuration: {
-        environment: 'test',
-        directory: 'config',
-        files: [{ path: 'config/app.test.toml', sha256: '6'.repeat(64) }],
-        tools: [],
-      },
-      identity: {
-        frontend_commit: head,
-        source_file: { path: '.local-tests/build/source.json', sha256: '7'.repeat(64) },
-      },
-    },
-    files,
-  }
-}
-
-export function artifactFactory(directory = process.cwd()) {
-  return (role, digest) => ({
-    executable: path.resolve(directory, `${role}.exe`),
-    command: backendCommand(role),
-    bytes: 1,
-    sha256: digest,
-  })
-}
-
-export const jsonBytes = (value) => Buffer.from(JSON.stringify(value))
+export const jsonBytes = (value: unknown) => Buffer.from(JSON.stringify(value))
 
 export const b0BuildSources = {
   backendProductSha: b0Adapter.backendProduct,
@@ -111,7 +17,7 @@ export const b0BuildSources = {
   frontendSha: b0Adapter.frontend,
 }
 
-export function legacyB0FrontendBuild(head, files) {
+export function legacyB0FrontendBuild(head: string, files: FixtureBuildFile[]) {
   const file = { path: path.resolve('fixture-tool'), bytes: 1, sha256: '0'.repeat(64) }
   return {
     format_version: 1,
@@ -146,6 +52,22 @@ export function legacyB0FrontendBuild(head, files) {
   }
 }
 
+type RuntimeFixtureOptions = {
+  directory?: string
+  id?: string
+  backupId?: string
+  scopeId?: string
+  backupSourceSha?: string
+  backendProductSha?: string
+  backendExecutionSha?: string
+  frontendSha?: string
+  frontendBuildReceipt?: (
+    head: string,
+    files: FixtureBuildFile[],
+  ) => ReturnType<typeof frontendBuild> | ReturnType<typeof legacyB0FrontendBuild>
+  dataVerifiedAt?: string
+}
+
 export function restoreRuntimeFixture({
   directory = process.cwd(),
   id = 'restore-v3',
@@ -157,7 +79,7 @@ export function restoreRuntimeFixture({
   frontendSha = 'b'.repeat(40),
   frontendBuildReceipt = frontendBuild,
   dataVerifiedAt = '2026-09-06T00:10:00Z',
-} = {}) {
+}: RuntimeFixtureOptions = {}) {
   const candidate = backendProductSha === backendExecutionSha
   const executionRoot = path.resolve(directory, candidate ? 'backend' : 'backend-execution')
   const productRoot = candidate ? executionRoot : path.resolve(directory, 'backend-product')
@@ -246,7 +168,7 @@ export function restoreRuntimeFixture({
     product_plan: plan,
     product_plan_sha256: canonicalDigest(plan),
   }
-  const process = (role, index) => ({
+  const process = (role: 'api' | 'worker' | 'frontend', index: number) => ({
     receipt_path: path.resolve(paths.runtimeDir, `${role}.json`),
     receipt_sha256: String(index).repeat(64),
     identity: {

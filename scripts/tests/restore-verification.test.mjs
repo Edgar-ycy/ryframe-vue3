@@ -10,7 +10,7 @@ import {
   jsonBytes,
   legacyB0FrontendBuild,
   restoreRuntimeFixture,
-} from './build-receipt-fixture.mjs'
+} from './build-receipt-fixture.ts'
 
 function fixture(t, options = {}) {
   const local = path.resolve('.local-tests/node-unit')

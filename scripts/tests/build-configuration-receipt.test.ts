@@ -2,17 +2,25 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { runBuild } from '../build.ts'
-import { fixture, buildEnvironment } from './restore-build-fixture.mjs'
 import { buildSourceSnapshot } from '../build-source.ts'
 import { prepareBuildIdentity } from '../build-identity.ts'
+import type { FrontendConfiguration } from '../frontend-tool-config.ts'
 import {
   buildExternalReceipt,
   receiptPath,
   verifyBuildReceipt,
   writeBuildReceipt,
 } from '../restore-build.ts'
+
+const {
+  fixture,
+  buildEnvironment,
+}: {
+  fixture(t: TestContext, options?: { ignored: string[] }): string
+  buildEnvironment(root: string): NodeJS.ProcessEnv
+} = await import(new URL('./restore-build-fixture.mjs', import.meta.url).href)
 
 test('v3 收据拒绝旧 v2、未知字段和配置、工具、身份的漂移', (t) => {
   const root = fixture(t)
@@ -72,11 +80,12 @@ test('real 同源检查与来源采集之间的配置漂移在任务执行前拒
         { real: true },
         {
           environment: { APP_ENV: 'test' },
-          configure: () => ({
-            publicConfig: { apiOrigin: reads++ === 0 ? '' : 'https://changed.invalid' },
-          }),
+          configure: () =>
+            ({
+              publicConfig: { apiOrigin: reads++ === 0 ? '' : 'https://changed.invalid' },
+            }) as FrontendConfiguration,
           identify: () => {},
-          capture: () => ({}),
+          capture: () => ({}) as ReturnType<typeof buildSourceSnapshot>,
           execute: forbidden,
           publish: forbidden,
         },
@@ -96,7 +105,7 @@ test('外部恢复构建在同源检查后拒绝忽略配置漂移，不派生 V
     JSON.stringify({ application_config_dir: '.local-tests/public-config' }),
   )
   const rename = fs.renameSync
-  t.mock.method(fs, 'renameSync', (...args) => {
+  t.mock.method(fs, 'renameSync', (...args: Parameters<typeof rename>) => {
     const result = rename(...args)
     fs.writeFileSync(
       path.join(directory, 'app.dev.toml'),

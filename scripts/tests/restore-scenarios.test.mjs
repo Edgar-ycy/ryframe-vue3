@@ -10,7 +10,7 @@ import {
   b0BuildSources,
   legacyB0FrontendBuild,
   restoreRuntimeFixture,
-} from './build-receipt-fixture.mjs'
+} from './build-receipt-fixture.ts'
 import { restoreLineageFixture } from './restore-lineage-fixture.mjs'
 
 const root = path.resolve(import.meta.dirname, '../..')

@@ -45,7 +45,7 @@ const {
     backupSourceSha: string
     dataVerifiedAt: string
   }): RuntimeFixture
-} = await import(new URL('../build-receipt-fixture.mjs', import.meta.url).href)
+} = await import(new URL('../build-receipt-fixture.ts', import.meta.url).href)
 const {
   restoreLineageFixture,
 }: {

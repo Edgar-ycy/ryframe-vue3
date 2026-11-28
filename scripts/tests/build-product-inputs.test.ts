@@ -1,22 +1,25 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { captureSourceInventory } from '../build-source-inventory.ts'
 import { sourceDomains } from '../build-source-domains.ts'
-import { fixture } from './restore-build-fixture.mjs'
+
+const { fixture }: { fixture(t: TestContext): string } = await import(
+  new URL('./restore-build-fixture.mjs', import.meta.url).href
+)
 
 test('Vite 配置与身份的完整本地模块依赖同时绑定产品和工具摘要', (t) => {
   const root = fixture(t)
   const repository = new URL('../../', import.meta.url)
-  const visited = new Set()
-  const visit = (relative) => {
+  const visited = new Set<string>()
+  const visit = (relative: string) => {
     if (visited.has(relative)) return
     visited.add(relative)
     const source = fs.readFileSync(new URL(relative, repository), 'utf8')
     for (const match of source.matchAll(/\bfrom\s+['"](?<module>\.[^'"]+)['"]/gu)) {
       const dependency = path.posix.normalize(
-        path.posix.join(path.posix.dirname(relative), match.groups.module),
+        path.posix.join(path.posix.dirname(relative), match[1]),
       )
       visit(dependency)
     }

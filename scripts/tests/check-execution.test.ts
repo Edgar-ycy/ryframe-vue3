@@ -5,15 +5,26 @@ import fs from 'node:fs'
 import promises from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import path from 'node:path'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { canonicalJson, sha256 } from '../api-contract-state.ts'
 import { parseArguments } from '../check-plan.ts'
 import { runCheck } from '../check.ts'
-import { consumerFixture } from './consumer-context-fixture.mjs'
+
+const {
+  consumerFixture,
+}: {
+  consumerFixture(t: TestContext): {
+    file: string
+    binding: string
+    backend: string
+    value: { frontend_root: string; arguments: string[] }
+    save(): void
+  }
+} = await import(new URL('./consumer-context-fixture.mjs', import.meta.url).href)
 
 function contractState() {
-  const document = JSON.parse(
-    fs.readFileSync(new URL('../../openapi/openapi.json', import.meta.url)),
+  const document: { openapi: string } = JSON.parse(
+    fs.readFileSync(new URL('../../openapi/openapi.json', import.meta.url), 'utf8'),
   )
   const bytes = Buffer.from(canonicalJson(document))
   const metadata = {
@@ -27,10 +38,10 @@ function contractState() {
   return { bytes, metadata, mode: 'formal' }
 }
 
-function interceptTasks(t, mutate = () => {}) {
+function interceptTasks(t: TestContext, mutate: (count: number) => void = () => {}) {
   const state = contractState()
   const originalRead = promises.readFile
-  t.mock.method(promises, 'readFile', (file, ...args) => {
+  t.mock.method(promises, 'readFile', (...[file, ...args]: Parameters<typeof originalRead>) => {
     if (file === path.join(process.cwd(), 'openapi/source.json')) {
       return Promise.resolve(Buffer.from(canonicalJson(state.metadata)))
     }
@@ -41,8 +52,13 @@ function interceptTasks(t, mutate = () => {}) {
     }
     return originalRead(file, ...args)
   })
-  const calls = []
-  t.mock.method(childProcess, 'spawn', (program, args, options) => {
+  type SpawnArguments = Parameters<typeof childProcess.spawn>
+  const calls: {
+    program: SpawnArguments[0]
+    args: SpawnArguments[1]
+    options: SpawnArguments[2]
+  }[] = []
+  t.mock.method(childProcess, 'spawn', (...[program, args, options]: SpawnArguments) => {
     calls.push({ program, args, options })
     const child = new EventEmitter()
     queueMicrotask(() => {
@@ -63,7 +79,7 @@ function interceptTasks(t, mutate = () => {}) {
   return calls
 }
 
-async function context(t) {
+async function context(t: TestContext) {
   const value = consumerFixture(t)
   const state = contractState()
   value.value.frontend_root = process.cwd()
@@ -91,7 +107,7 @@ test('编排先校验内存来源夹具，再派生显式证明入口；拦截�
   assert.equal(calls[1].options.cwd, process.cwd())
 })
 
-for (const target of ['context', 'binding', 'configuration']) {
+for (const target of ['context', 'binding', 'configuration'] as const) {
   test(`contract 执行期间 ${target} 漂移后拒绝 consumer-proof，不把派生成功当成验收`, async (t) => {
     const value = await context(t)
     const file = {

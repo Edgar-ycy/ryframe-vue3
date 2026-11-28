@@ -6,7 +6,7 @@ import {
   b0BuildSources,
   legacyB0FrontendBuild,
   restoreRuntimeFixture,
-} from './build-receipt-fixture.mjs'
+} from './build-receipt-fixture.ts'
 
 const temporaryRoots = []
 test.afterEach(() => {

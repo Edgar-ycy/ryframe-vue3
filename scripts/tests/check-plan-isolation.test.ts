@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
+import type { CheckTask } from '../check-plan.ts'
 
 const source = String.raw`
 import fs from 'node:fs'
@@ -48,7 +49,7 @@ test('普通、生成页面与 ctx contract/full 的 plan 不读输入、不落�
         { encoding: 'utf8', windowsHide: true },
       )
       assert.equal(result.status, 0, result.stderr)
-      const plan = JSON.parse(result.stdout)
+      const plan: { stage: string; tasks: CheckTask[] } = JSON.parse(result.stdout)
       assert.equal(plan.stage, stage)
       assert.equal(
         plan.tasks.some((task) => task.name === 'consumer-proof'),
@@ -56,8 +57,10 @@ test('普通、生成页面与 ctx contract/full 的 plan 不读输入、不落�
       )
       if (consumer) assert.equal(plan.tasks[1].name, 'consumer-proof')
       if (stage === 'browser') {
-        assert.ok(plan.tasks[0].node.includes('--generated'))
-        assert.deepEqual(plan.tasks[0].node.slice(-2), ['--spec', 'generated-catalog-page.spec.ts'])
+        const { node } = plan.tasks[0]
+        assert.ok(node)
+        assert.ok(node.includes('--generated'))
+        assert.deepEqual(node.slice(-2), ['--spec', 'generated-catalog-page.spec.ts'])
       }
     }
   }

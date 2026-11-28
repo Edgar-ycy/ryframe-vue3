@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildTasks, parseBuildArguments, runBuild } from '../build.ts'
-import { packageManagerInvocation } from '../build-source.ts'
+import { packageManagerInvocation, type BuildSourceSnapshot } from '../build-source.ts'
+import type { FrontendConfiguration } from '../frontend-tool-config.ts'
+import type { writeBuildReceipt } from '../restore-build.ts'
 import { bundledCorepackPath } from '../tool-inputs.ts'
+
+type BuildReceipt = ReturnType<typeof writeBuildReceipt>
 
 test('构建从宿主 Node 的实际发行目录定位 Corepack', () => {
   assert.equal(
@@ -41,28 +45,28 @@ test('构建参数拒绝重复与未知项', () => {
 })
 
 test('真实构建按同一任务图运行并核验文件同源，不覆盖旧 VITE 外部输入', () => {
-  const calls = []
-  const source = { marker: '当前构建来源' }
+  const calls: string[] = []
+  const source = { marker: '当前构建来源' } as unknown as BuildSourceSnapshot
   const result = runBuild(
     '/source',
     { real: true, plan: false },
     {
       environment: { VITE_APP_API_ORIGIN: 'http://unbound.invalid' },
-      configure: () => ({ publicConfig: { apiOrigin: '' } }),
+      configure: () => ({ publicConfig: { apiOrigin: '' } }) as FrontendConfiguration,
       identify: () => calls.push('identity'),
-      capture: (root, environment) => {
-        assert.equal(environment.VITE_APP_API_ORIGIN, 'http://unbound.invalid')
+      capture: (_root, environment) => {
+        assert.equal(environment?.VITE_APP_API_ORIGIN, 'http://unbound.invalid')
         calls.push('capture')
         return source
       },
-      execute: (root, task, environment) => {
+      execute: (_root, task, environment) => {
         assert.equal(environment.VITE_APP_API_ORIGIN, 'http://unbound.invalid')
         calls.push(task.name)
       },
-      publish: (root, before) => {
+      publish: (_root, before) => {
         assert.equal(before, source)
         calls.push('publish')
-        return { status: 'bound' }
+        return { status: 'bound' } as unknown as BuildReceipt
       },
     },
   )
@@ -83,14 +87,15 @@ test('类型或构建失败不签发成功收据', () => {
         '/source',
         { real: true, plan: false },
         {
-          configure: () => ({ publicConfig: { apiOrigin: '' } }),
+          configure: () => ({ publicConfig: { apiOrigin: '' } }) as FrontendConfiguration,
           identify: () => {},
-          capture: () => ({}),
+          capture: () => ({}) as BuildSourceSnapshot,
           execute: () => {
             throw new Error('构建失败')
           },
           publish: () => {
             published = true
+            return undefined as unknown as BuildReceipt
           },
         },
       ),
@@ -101,8 +106,8 @@ test('类型或构建失败不签发成功收据', () => {
 
 test('正式非 real 构建也在任务前后核对完整来源，保持原任务图且不签发恢复收据', () => {
   for (const drift of [false, true]) {
-    const calls = []
-    const source = { marker: '冻结来源' }
+    const calls: string[] = []
+    const source = { marker: '冻结来源' } as unknown as BuildSourceSnapshot
     let captured = 0
     const run = () =>
       runBuild(
@@ -110,14 +115,19 @@ test('正式非 real 构建也在任务前后核对完整来源，保持原任�
         { real: false, sourceCommit: 'a'.repeat(40) },
         {
           environment: { APP_ENV: 'prod' },
-          configure: () => ({ publicConfig: { apiOrigin: 'https://api.example.invalid' } }),
+          configure: () =>
+            ({
+              publicConfig: { apiOrigin: 'https://api.example.invalid' },
+            }) as FrontendConfiguration,
           identify: (_root, commit) => {
             assert.equal(commit, 'a'.repeat(40))
             calls.push('identity')
           },
           capture: () => {
             calls.push('capture')
-            return drift && captured++ > 0 ? { marker: '来源已变化' } : source
+            return drift && captured++ > 0
+              ? ({ marker: '来源已变化' } as unknown as BuildSourceSnapshot)
+              : source
           },
           execute: (_root, task) => calls.push(task.name),
           publish: () => assert.fail('非 real 构建不得签发恢复收据'),
@@ -142,9 +152,9 @@ test('正式非 real 构建在执行任务前拒绝配置来源漂移', () => {
         '/source',
         { sourceCommit: 'a'.repeat(40) },
         {
-          configure: () => ({ marker: reads++ }),
+          configure: () => ({ marker: reads++ }) as unknown as FrontendConfiguration,
           identify: () => {},
-          capture: () => ({}),
+          capture: () => ({}) as BuildSourceSnapshot,
           execute: () => assert.fail('配置漂移时不得执行构建任务'),
         },
       ),

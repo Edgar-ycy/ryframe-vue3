@@ -28,7 +28,7 @@ for (const [label, stdout] of [
   ['多个 JSON', '{"first":true}\n{"second":true}\n'],
   ['数组', '[{"state":"ok"}]\n'],
   ['尾随破损', '{"state":"ok"}\n{"unfinished"\n'],
-]) {
+] as const) {
   test(`拒绝${label}`, () => {
     assert.throws(() => parseXtaskJsonReceipt(stdout))
   })

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { sha256 } from '../build-source-inventory.ts'
+import { sha256, type InventoryFile } from '../build-source-inventory.ts'
 import { backendSourceDomains } from '../build-receipt-schema.ts'
 import { restoreRuntimeBinding, verifyRestoreRuntimeReceipt } from '../restore-runtime-receipt.ts'
+import type { frontendBuild } from './build-artifact-receipt-fixture.ts'
 import {
   b0BuildSources,
   jsonBytes,
@@ -10,7 +11,16 @@ import {
   restoreRuntimeFixture,
 } from './build-receipt-fixture.ts'
 
-function verifyFixture(value) {
+type RuntimeFixture = ReturnType<typeof restoreRuntimeFixture>
+type CurrentFrontendFixture = ReturnType<typeof frontendBuild> & {
+  build: { environment_files?: unknown[] }
+}
+type LegacyFrontendFixture = ReturnType<typeof legacyB0FrontendBuild> & { unregistered?: null }
+type AdapterFixture = NonNullable<RuntimeFixture['targetPlan']['product_execution']['adapter']> & {
+  patch: { unknown?: boolean }
+}
+
+function verifyFixture(value: RuntimeFixture) {
   const expected = restoreRuntimeBinding({
     record: value.binding.record,
     manifest: value.binding.manifest,
@@ -32,22 +42,24 @@ test('运行证明消费者保留权威 v2/runtime v3，严格核验普通内嵌
   const { expected, result } = verifyFixture(value)
   assert.equal(expected.authority.format_version, 2)
   assert.equal(result.digest, sha256(value.runtimeBytes))
-  for (const mutate of [
-    (runtime) => {
-      runtime.frontend.format_version = 2
+  const mutations: ((frontend: CurrentFrontendFixture) => void)[] = [
+    (frontend) => {
+      frontend.format_version = 2
     },
-    (runtime) => {
-      runtime.frontend.build.identity.frontend_commit = 'development'
+    (frontend) => {
+      frontend.build.identity.frontend_commit = 'development'
     },
-    (runtime) => {
-      runtime.frontend.build.configuration.tools.push({ path: 'unknown', sha256: 'a'.repeat(64) })
+    (frontend) => {
+      const tools: InventoryFile[] = frontend.build.configuration.tools
+      tools.push({ path: 'unknown', sha256: 'a'.repeat(64) })
     },
-    (runtime) => {
-      runtime.frontend.build.environment_files = []
+    (frontend) => {
+      frontend.build.environment_files = []
     },
-  ]) {
+  ]
+  for (const mutate of mutations) {
     const changed = structuredClone(value.runtime)
-    mutate(changed)
+    mutate(changed.frontend as CurrentFrontendFixture)
     assert.throws(() => verifyFixture({ ...value, runtime: changed }), /前端/u)
   }
 })
@@ -65,8 +77,9 @@ test('恢复构建并发值必须与两个角色的构建及产物命令一致',
   for (const command of commands) command[command.indexOf('--jobs') + 1] = '64'
   verifyFixture(value)
 
+  const mutableBuild: { jobs: string | number } = backend.build
   for (const invalid of ['0', '65', '064', '+64', '64 ', '6.4e1', 'cargo-default', 64]) {
-    backend.build.jobs = invalid
+    mutableBuild.jobs = invalid
     assert.throws(() => verifyFixture(value), /后端构建 jobs/u)
   }
   backend.build.jobs = '64'
@@ -82,7 +95,7 @@ test('恢复构建并发值必须与两个角色的构建及产物命令一致',
 
 test('恢复运行收据拒绝 API 或 Worker 产物命令与同角色构建命令不一致', () => {
   const value = restoreRuntimeFixture()
-  for (const role of ['api', 'worker']) {
+  for (const role of ['api', 'worker'] as const) {
     const runtime = structuredClone(value.runtime)
     runtime.backend.artifacts[role].command.splice(-1, 0, '--release')
     assert.throws(
@@ -129,31 +142,32 @@ test('B0 目标拒绝错树、错补丁和其他执行收据替代', () => {
   const options = { ...b0BuildSources, frontendBuildReceipt: legacyB0FrontendBuild }
   const original = restoreRuntimeFixture(options)
   verifyFixture(original)
-  for (const mutate of [
-    (value) => {
-      value.targetPlan.product_execution.adapter.adapter_tree = '0'.repeat(40)
+  const adapterMutations: ((adapter: AdapterFixture) => void)[] = [
+    (adapter) => {
+      adapter.adapter_tree = '0'.repeat(40)
     },
-    (value) => {
-      value.targetPlan.product_execution.adapter.reconstructed_tree = '0'.repeat(40)
+    (adapter) => {
+      adapter.reconstructed_tree = '0'.repeat(40)
     },
-    (value) => {
-      value.targetPlan.product_execution.adapter.patch.bytes++
+    (adapter) => {
+      adapter.patch.bytes++
     },
-    (value) => {
-      value.targetPlan.product_execution.adapter.patch.sha256 = '0'.repeat(64)
+    (adapter) => {
+      adapter.patch.sha256 = '0'.repeat(64)
     },
-    (value) => {
-      value.targetPlan.product_execution.adapter.patch.path = 'other.patch'
+    (adapter) => {
+      adapter.patch.path = 'other.patch'
     },
-    (value) => {
-      value.targetPlan.product_execution.adapter.patch.unknown = true
+    (adapter) => {
+      adapter.patch.unknown = true
     },
-  ]) {
+  ]
+  for (const mutate of adapterMutations) {
     const value = structuredClone(original)
-    mutate(value)
+    mutate(value.targetPlan.product_execution.adapter as AdapterFixture)
     assert.throws(() => verifyFixture(value), /B0 恢复适配/u)
   }
-  for (const [mutate, message] of [
+  const sourceMutations: [mutate: (value: RuntimeFixture) => void, message: string][] = [
     [
       (value) => {
         value.runtime.backend = restoreRuntimeFixture().runtime.backend
@@ -178,7 +192,8 @@ test('B0 目标拒绝错树、错补丁和其他执行收据替代', () => {
       },
       '后端构建来源分域与完整清单不一致',
     ],
-  ]) {
+  ]
+  for (const [mutate, message] of sourceMutations) {
     const value = structuredClone(original)
     mutate(value)
     assert.throws(() => verifyFixture(value), { message })
@@ -186,7 +201,7 @@ test('B0 目标拒绝错树、错补丁和其他执行收据替代', () => {
 })
 
 test('历史 B0 前端构建保留来源、命令、身份及 dist 清单检查', () => {
-  for (const mutate of [
+  const mutations: ((frontend: LegacyFrontendFixture) => void)[] = [
     (frontend) => {
       frontend.unregistered = null
     },
@@ -212,7 +227,8 @@ test('历史 B0 前端构建保留来源、命令、身份及 dist 清单检查'
       frontend.build.configuration.api_origin = 'http://127.0.0.1:8080'
     },
     (frontend) => {
-      frontend.build.identity.source_file = 'source.json'
+      const identity: { source_file: string | null } = frontend.build.identity
+      identity.source_file = 'source.json'
     },
     (frontend) => {
       frontend.files.reverse()
@@ -223,12 +239,13 @@ test('历史 B0 前端构建保留来源、命令、身份及 dist 清单检查'
     (frontend) => {
       frontend.files[1].sha256 = 'unknown'
     },
-  ]) {
+  ]
+  for (const mutate of mutations) {
     const value = restoreRuntimeFixture({
       ...b0BuildSources,
       frontendBuildReceipt: legacyB0FrontendBuild,
     })
-    mutate(value.runtime.frontend)
+    mutate(value.runtime.frontend as LegacyFrontendFixture)
     assert.throws(() => verifyFixture(value), /前端|构建来源/u)
   }
 })

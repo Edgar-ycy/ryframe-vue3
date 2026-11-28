@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 import { identitySourcePath, prepareBuildIdentity, readBuildIdentity } from '../build-identity.ts'
 import { fixture, buildEnvironment } from './restore-build-fixture.mjs'
-import { runBuild } from '../build.mjs'
+import { runBuild } from '../build.ts'
 import { loadFrontendConfiguration } from '../frontend-tool-config.ts'
 
 test('身份缺省 development，普通构建原子写受管文件并清除先前正式值', (t) => {

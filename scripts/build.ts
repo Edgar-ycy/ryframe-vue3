@@ -3,15 +3,32 @@ import path from 'node:path'
 import process from 'node:process'
 import { isDeepStrictEqual } from 'node:util'
 import { pathToFileURL } from 'node:url'
-import { buildSourceSnapshot } from './build-source.ts'
+import { buildSourceSnapshot, type BuildSourceSnapshot } from './build-source.ts'
 import { loadFrontendConfiguration, requireSameOrigin } from './frontend-tool-config.ts'
 import { prepareBuildIdentity } from './build-identity.ts'
 import { writeBuildReceipt } from './restore-build.ts'
 import { bundledCorepackPath } from './tool-inputs.ts'
 
-export function parseBuildArguments(argv) {
-  const options = { real: false, plan: false }
-  const seen = new Set()
+type BuildOptions = {
+  real?: boolean
+  plan?: boolean
+  sourceCommit?: string
+}
+
+type BuildTask = { name: 'app-types' | 'production-build'; arguments: string[] }
+
+type BuildPorts = {
+  environment?: NodeJS.ProcessEnv
+  execute?: typeof executeTask
+  capture?: typeof buildSourceSnapshot
+  publish?: typeof writeBuildReceipt
+  configure?: typeof loadFrontendConfiguration
+  identify?: (...args: Parameters<typeof prepareBuildIdentity>) => void
+}
+
+export function parseBuildArguments(argv: string[]): BuildOptions {
+  const options: BuildOptions = { real: false, plan: false }
+  const seen = new Set<string>()
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index]
     if (!['--real', '--plan', '--source-commit'].includes(flag) || seen.has(flag)) {
@@ -29,14 +46,14 @@ export function parseBuildArguments(argv) {
   return options
 }
 
-export function buildTasks() {
+export function buildTasks(): BuildTask[] {
   return [
     { name: 'app-types', arguments: ['exec', 'vue-tsc', '-p', 'tsconfig.app.json'] },
     { name: 'production-build', arguments: ['exec', 'vite', 'build'] },
   ]
 }
 
-function executeTask(root, task, environment) {
+function executeTask(root: string, task: BuildTask, environment: NodeJS.ProcessEnv) {
   execFileSync(process.execPath, [bundledCorepackPath(), 'pnpm', ...task.arguments], {
     cwd: root,
     env: environment,
@@ -46,8 +63,8 @@ function executeTask(root, task, environment) {
 }
 
 export function runBuild(
-  root,
-  options,
+  root: string,
+  options: BuildOptions,
   {
     environment = process.env,
     execute = executeTask,
@@ -55,7 +72,7 @@ export function runBuild(
     publish = writeBuildReceipt,
     configure = loadFrontendConfiguration,
     identify = prepareBuildIdentity,
-  } = {},
+  }: BuildPorts = {},
 ) {
   const tasks = buildTasks()
   if (options.plan) {
@@ -77,7 +94,7 @@ export function runBuild(
     throw new Error('执行任务前公开配置或工具来源发生漂移；请稳定文件后重试')
   }
   for (const task of tasks) execute(root, task, environment)
-  if (options.real) return publish(root, before, environment)
+  if (options.real) return publish(root, before as BuildSourceSnapshot, environment)
   if (trackSource && !isDeepStrictEqual(before, capture(root, environment))) {
     throw new Error('正式构建期间源码、配置、身份或工具链发生变化；请稳定来源后重新构建')
   }
@@ -89,7 +106,8 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     const result = runBuild(process.cwd(), options)
     if (options.plan) console.log(JSON.stringify(result, null, 2))
   } catch (error) {
-    console.error(error.stack ?? error.message)
+    const failure = error as Error
+    console.error(failure.stack ?? failure.message)
     process.exitCode = 1
   }
 }

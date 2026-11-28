@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
-import { buildTasks } from '../build.mjs'
+import { buildTasks } from '../build.ts'
 
 const source = String.raw`
 import fs from 'node:fs'
@@ -29,7 +29,7 @@ test('默认与 formal SHA 的 plan 均不读取文件或 Git、不写 descripto
         '--input-type=module',
         '-e',
         source,
-        new URL('../build.mjs', import.meta.url).href,
+        new URL('../build.ts', import.meta.url).href,
         JSON.stringify(args),
       ],
       {

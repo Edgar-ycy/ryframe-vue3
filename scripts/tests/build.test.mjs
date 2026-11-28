@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildTasks, parseBuildArguments, runBuild } from '../build.mjs'
+import { buildTasks, parseBuildArguments, runBuild } from '../build.ts'
 import { packageManagerInvocation } from '../build-source.ts'
 import { bundledCorepackPath } from '../tool-inputs.ts'
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { spawnSync } from 'node:child_process'
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -26,9 +26,10 @@ for (const [name, requestMedia, responseMedia, diagnostic] of [
     ['application/json', 'text/plain'],
     /成功响应媒体类型必须唯一/u,
   ],
-]) {
+] as const) {
   test(`${name}在返回可安装的 operation 描述前拒绝且保留输入`, () => {
-    const content = (media) => Object.fromEntries(media.map((type) => [type, { schema: {} }]))
+    const content = (media: readonly string[]) =>
+      Object.fromEntries(media.map((type) => [type, { schema: {} }]))
     const document = {
       'x-ryframe-api-prefix': { version: 1, value: '/api/v1' },
       paths: {
@@ -48,7 +49,7 @@ for (const [name, requestMedia, responseMedia, diagnostic] of [
   })
 }
 
-async function isolatedGenerator(t) {
+async function isolatedGenerator(t: TestContext) {
   const parent = path.join(frontend, '.local-tests', 'api-artifact-install')
   await mkdir(parent, { recursive: true })
   const directory = await createTemporaryDirectory(path.join(parent, 'attempt-'))
@@ -73,7 +74,7 @@ async function isolatedGenerator(t) {
   return root
 }
 
-function runGenerator(root, mode) {
+function runGenerator(root: string, mode: '--write' | '--check') {
   const result = spawnSync(
     process.execPath,
     [path.join(root, 'scripts', 'generate-api-artifacts.ts'), mode],
@@ -84,8 +85,8 @@ function runGenerator(root, mode) {
   return result
 }
 
-async function seedOwnedFiles(root) {
-  const original = new Map()
+async function seedOwnedFiles(root: string) {
+  const original = new Map<string, string>()
   for (const relative of artifactPaths) {
     const content =
       relative === ownershipManifestPath
@@ -180,7 +181,11 @@ test('深层工作区备份中途失败恢复原字节并清理暂存，不删�
     ...artifactPaths.filter((relative) => relative !== ownershipManifestPath),
   ]
   const blocked = previousOwnership.at(-1)
-  assert(blocked !== ownershipManifestPath && previousOwnership.indexOf(blocked) > 0)
+  assert(
+    blocked !== undefined &&
+      blocked !== ownershipManifestPath &&
+      previousOwnership.indexOf(blocked) > 0,
+  )
   // 按明确的 ownership 顺序先备份普通文件，再遇到最后一项的未知目录。
   const manifest = JSON.stringify({ version: 1, files: previousOwnership })
   await writeFile(path.join(root, ownershipManifestPath), manifest)

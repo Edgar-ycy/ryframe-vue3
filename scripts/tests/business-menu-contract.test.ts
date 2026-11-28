@@ -3,15 +3,44 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
 import { renderMenuRouteCatalog } from '../api-artifacts.ts'
+import type { CrudResource } from '../crud-resource-contract.ts'
 
-const source = JSON.parse(
+type ResourceFixture = CrudResource & {
+  module: string
+  labels: CrudResource['menu']['labels']
+  menu: CrudResource['menu'] & { key: string; parent: string }
+  api: { path: string; operations: Record<string, string> }
+  access: { system_tenant_only: boolean; permissions: Record<string, string> }
+  extension_permissions: Record<string, string>
+}
+
+type RouteFixture = {
+  route_key: string
+  title_key: string
+  name: string
+  menu_type: string
+  page_key: string | null
+  permission_code: string | null
+  capability_code: string | null
+}
+
+type DocumentFixture = {
+  'x-ryframe-crud-resources': { resources: ResourceFixture[] }
+  'x-ryframe-permission-catalog': { codes: string[] }
+  'x-ryframe-menu-routes': { routes: RouteFixture[] }
+  paths: Record<string, Record<string, { operationId?: string }>>
+}
+
+const source: DocumentFixture = JSON.parse(
   await readFile(new URL('../../openapi/openapi.json', import.meta.url), 'utf8'),
 )
 
 function businessDocument() {
   const document = structuredClone(source)
   const resource = structuredClone(
-    document['x-ryframe-crud-resources'].resources.find((item) => item.name === 'post'),
+    document['x-ryframe-crud-resources'].resources.find(
+      (item) => item.name === 'post',
+    ) as ResourceFixture,
   )
   const previousApi = structuredClone(resource.api)
   resource.name = 'order_item'
@@ -79,7 +108,7 @@ test('业务蛇形资源名通过菜单契约，路由分段使用中划线，�
 })
 
 test('业务菜单不能将下划线路由或标题键交给运行时猜测修复', () => {
-  for (const field of ['route_key', 'title_key']) {
+  for (const field of ['route_key', 'title_key'] as const) {
     const { document, route } = businessDocument()
     route[field] = field === 'route_key' ? 'sales_orders.order_item' : 'order_item'
     assert.throws(() => renderMenuRouteCatalog(document), new RegExp(`${field} 无效`, 'u'))

@@ -1,10 +1,16 @@
 import { parseJson } from '../../resource-render/json.ts'
 import { readRequest } from '../../resource-render/protocol.ts'
-import { prepareOrderFrontendContract } from './resource-workspace-contract.mjs'
+import {
+  prepareOrderFrontendContract,
+  type OrderFrontendContract,
+} from './resource-workspace-contract.ts'
 
-function validateRequest(source) {
+const contractFields = ['permissions', 'operations', 'schema'] as const
+type NativeUnicodeString = string & { isWellFormed(): boolean }
+
+function validateRequest(source: string): OrderFrontendContract {
   const request = parseJson(source)
-  const keys = ['format_version', 'permissions', 'operations', 'schema']
+  const keys = ['format_version', ...contractFields]
   if (
     !request ||
     typeof request !== 'object' ||
@@ -15,11 +21,12 @@ function validateRequest(source) {
     throw new Error('请求字段不完整或包含未知字段')
   }
   if (request.format_version !== 1) throw new Error('不支持的 Order 前端契约协议版本')
-  for (const key of ['permissions', 'operations', 'schema']) {
-    if (typeof request[key] !== 'string') throw new Error('契约字段必须是字符串')
-    if (!request[key].isWellFormed()) throw new Error('契约字段包含非法 Unicode')
+  for (const key of contractFields) {
+    const value = request[key]
+    if (typeof value !== 'string') throw new Error('契约字段必须是字符串')
+    if (!(value as NativeUnicodeString).isWellFormed()) throw new Error('契约字段包含非法 Unicode')
   }
-  return request
+  return request as typeof request & OrderFrontendContract
 }
 
 let stage = '读取请求'
@@ -34,11 +41,13 @@ try {
   const updated = prepareOrderFrontendContract(request)
   stage = '输出响应'
   const output = JSON.stringify({ format_version: 1, updated }) + '\n'
-  await new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     process.stdout.write(output, (error) => (error ? reject(error) : resolve()))
   })
 } catch (error) {
   // 解析及契约诊断只使用固定文案，不输出输入片段或堆栈。
-  process.stderr.write(`Order 前端契约${stage}失败：${error.message}；未写入受管文件。\n`)
+  process.stderr.write(
+    `Order 前端契约${stage}失败：${(error as Error).message}；未写入受管文件。\n`,
+  )
   process.exitCode = 2
 }

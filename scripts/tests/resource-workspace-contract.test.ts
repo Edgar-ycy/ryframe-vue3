@@ -6,20 +6,26 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { maxInputBytes } from '../resource-render/protocol.ts'
-import { prepareOrderFrontendContract } from './helpers/resource-workspace-contract.mjs'
+import {
+  prepareOrderFrontendContract,
+  type OrderFrontendContract,
+} from './helpers/resource-workspace-contract.ts'
 import {
   componentMarker,
   generatedContract,
   missingContract,
   operationNames,
   orderPermissionMarkers,
-} from './fixtures/resource-workspace/builders.mjs'
+} from './fixtures/resource-workspace/builders.ts'
 
 const fixtureDirectory = new URL('./fixtures/resource-workspace/', import.meta.url)
-const cli = fileURLToPath(new URL('./helpers/resource-workspace-contract-cli.mjs', import.meta.url))
+const cli = fileURLToPath(new URL('./helpers/resource-workspace-contract-cli.ts', import.meta.url))
 const partialMessage = '只发现部分权限、operation 或 schema 标记，拒绝猜测并重复装配'
-const request = (contract = missingContract()) => ({ format_version: 1, ...contract })
-const runCli = (input, args = []) => {
+const request = (contract: OrderFrontendContract = missingContract()) => ({
+  format_version: 1,
+  ...contract,
+})
+const runCli = (input: unknown, args: readonly string[] = []) => {
   const result = spawnSync(process.execPath, [cli, ...args], {
     cwd: fileURLToPath(fixtureDirectory),
     input: typeof input === 'string' || Buffer.isBuffer(input) ? input : JSON.stringify(input),
@@ -29,7 +35,7 @@ const runCli = (input, args = []) => {
   assert.ifError(result.error)
   return result
 }
-const assertRejected = (input, reason, args = []) => {
+const assertRejected = (input: unknown, reason: RegExp, args: readonly string[] = []) => {
   const result = runCli(input, args)
   assert.equal(result.status, 2)
   assert.equal(result.stdout, '')
@@ -102,15 +108,15 @@ test('完整 generated 契约直接返回零修改，保留原字节和对象', 
 test('每个缺失标记及混合 fixture/generated 契约都拒绝猜测', () => {
   const complete = generatedContract({ detail: true })
   const markers = [
-    ...orderPermissionMarkers.map((marker) => ['permissions', marker]),
-    ...operationNames.map((name) => ['operations', `export const ${name} =`]),
-    ...operationNames.map((name) => ['schema', `    ${name}: {`]),
+    ...orderPermissionMarkers.map((marker) => ['permissions', marker] as const),
+    ...operationNames.map((name) => ['operations', `export const ${name} =`] as const),
+    ...operationNames.map((name) => ['schema', `    ${name}: {`] as const),
     ...[
       'ApiPageResponse_OrderVo:',
       'ApiResponse_OrderVo:',
       'CreateOrderDto:',
       'UpdateOrderDto:',
-    ].map((marker) => ['schema', marker]),
+    ].map((marker) => ['schema', marker] as const),
   ]
   for (const [field, marker] of markers) {
     const input = { ...complete, [field]: complete[field].replace(marker, '') }
@@ -150,7 +156,7 @@ test('首次替换保持 Rust replacen 语义，fixture 不改写 CRLF 或 JSON 
   input.permissions += input.permissions
   input.schema += input.schema
   input.operations += "// $&、$`、$'、\\n、中文\r\n"
-  const updated = prepareOrderFrontendContract(input)
+  const updated = prepareOrderFrontendContract(input)!
   assert(updated.permissions.endsWith(missingContract().permissions))
   assert(updated.schema.endsWith(missingContract().schema))
   for (const marker of orderPermissionMarkers)
@@ -193,7 +199,7 @@ test('真实 CLI 返回唯一 JSON 和 LF，缺失、升级及完整契约都不
       result.stdout,
       JSON.stringify({ format_version: 1, updated: prepareOrderFrontendContract(input) }) + '\n',
     )
-    const { updated } = JSON.parse(result.stdout)
+    const { updated } = JSON.parse(result.stdout) as { updated: OrderFrontendContract | null }
     assert.equal(runCli(request(updated ?? input)).stdout, '{"format_version":1,"updated":null}\n')
   }
   assert.deepEqual(await readdir(fixtureDirectory), names)
@@ -207,8 +213,8 @@ test('严格协议拒绝未知、缺失字段、非法类型及版本，错误�
   for (const input of [null, [], {}, { ...request(), 'must-not-appear': true }]) {
     assertRejected(input, /校验协议失败：请求字段/)
   }
-  for (const key of Object.keys(request())) {
-    const input = request()
+  for (const key of Object.keys(request()) as (keyof ReturnType<typeof request>)[]) {
+    const input: Partial<ReturnType<typeof request>> = request()
     delete input[key]
     assertRejected(input, /请求字段/)
   }

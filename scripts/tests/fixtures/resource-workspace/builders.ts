@@ -1,3 +1,5 @@
+import type { OrderFrontendContract } from '../../helpers/resource-workspace-contract.ts'
+
 export const operationNames = [
   'delete_system_orders_by_id',
   'get_system_orders',
@@ -15,7 +17,7 @@ export const orderPermissionMarkers = [
 
 export const componentMarker = 'export interface components {\n    schemas: {\n'
 
-export function missingContract() {
+export function missingContract(): OrderFrontendContract {
   return {
     permissions: 'export const permissionCatalog = [\n]\n',
     operations: "import { bindJsonOperation } from '../operationRequest'\n",
@@ -23,7 +25,9 @@ export function missingContract() {
   }
 }
 
-export function generatedContract({ detail = false } = {}) {
+export function generatedContract({
+  detail = false,
+}: { detail?: boolean } = {}): OrderFrontendContract {
   return {
     permissions: orderPermissionMarkers.join('\n'),
     operations: operationNames

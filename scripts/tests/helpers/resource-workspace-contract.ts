@@ -1,5 +1,11 @@
 import { readFileSync } from 'node:fs'
 
+export interface OrderFrontendContract {
+  permissions: string
+  operations: string
+  schema: string
+}
+
 const orderPermissionMarkers = ['list', 'create', 'update', 'delete'].map(
   (action) => `"system:order:${action}"`,
 )
@@ -23,7 +29,7 @@ const fixtureSchemaMarkers = [
 ]
 const componentMarker = 'export interface components {\n    schemas: {\n'
 
-function orderFrontendContractState({ permissions, operations, schema }) {
+function orderFrontendContractState({ permissions, operations, schema }: OrderFrontendContract) {
   const permissionsPresent = orderPermissionMarkers.map((marker) => permissions.includes(marker))
   const operationConstants = operationNames.map((name) =>
     operations.includes(`export const ${name} =`),
@@ -57,11 +63,11 @@ function orderFrontendContractState({ permissions, operations, schema }) {
   return 'missing'
 }
 
-function assertComplete(contract, message) {
+function assertComplete(contract: OrderFrontendContract, message: string): void {
   if (orderFrontendContractState(contract) !== 'complete') throw new Error(message)
 }
 
-function addGeneratedOrderDetailSchema(schema) {
+function addGeneratedOrderDetailSchema(schema: string): string {
   if (schema.split(componentMarker).length !== 2) {
     throw new Error('OpenAPI schema 必须包含唯一的 components 接口')
   }
@@ -72,7 +78,7 @@ function addGeneratedOrderDetailSchema(schema) {
   return schema.replace(componentMarker, () => componentMarker + detailSchema)
 }
 
-function readFixture(name) {
+function readFixture(name: 'order_operations.ts.part' | 'order_schema.ts.part'): string {
   try {
     return readFileSync(new URL(`../fixtures/resource-workspace/${name}`, import.meta.url), 'utf8')
   } catch {
@@ -80,7 +86,11 @@ function readFixture(name) {
   }
 }
 
-export function prepareOrderFrontendContract({ permissions, operations, schema }) {
+export function prepareOrderFrontendContract({
+  permissions,
+  operations,
+  schema,
+}: OrderFrontendContract): OrderFrontendContract | null {
   const contract = { permissions, operations, schema }
   switch (orderFrontendContractState(contract)) {
     case 'complete':

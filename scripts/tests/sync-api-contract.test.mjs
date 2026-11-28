@@ -7,7 +7,7 @@ import {
   readPinnedSource,
   runSync,
   syncMetadata,
-} from '../sync-api-contract.mjs'
+} from '../sync-api-contract.ts'
 import { fixture } from './application-config-fixture.mjs'
 
 const source = fs.readFileSync(new URL('../../openapi/openapi.json', import.meta.url))

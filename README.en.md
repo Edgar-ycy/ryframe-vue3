@@ -170,10 +170,10 @@ The backend's native DevEx homepage measurement invokes the frontend browser too
 To synchronize formally from a committed backend source, run the following in the frontend. The default validates and previews; explicit `--write` replaces the formal contract and provenance manifest. Sources require a complete 40-character commit SHA. An absolute `--backend-worktree` reads only that SHA's Git object, excluding uncommitted working files. Without a worktree, it reads the pinned GitHub commit. `--openapi-path` selects a repository-relative JSON path without traversal, defaulting to `openapi/openapi.json`.
 
 ```powershell
-node scripts/sync-api-contract.mjs --backend-repository owner/backend --backend-commit <SHA> --backend-worktree D:/project/rustProject/ryframe/ryframe
-node scripts/sync-api-contract.mjs --backend-repository owner/backend --backend-commit <SHA> --backend-worktree D:/project/rustProject/ryframe/ryframe --write
-node scripts/sync-api-contract.mjs --verify-local
-node scripts/sync-api-contract.mjs --verify-upstream --backend-worktree D:/project/rustProject/ryframe/ryframe
+node scripts/sync-api-contract.ts --backend-repository owner/backend --backend-commit <SHA> --backend-worktree D:/project/rustProject/ryframe/ryframe
+node scripts/sync-api-contract.ts --backend-repository owner/backend --backend-commit <SHA> --backend-worktree D:/project/rustProject/ryframe/ryframe --write
+node scripts/sync-api-contract.ts --verify-local
+node scripts/sync-api-contract.ts --verify-upstream --backend-worktree D:/project/rustProject/ryframe/ryframe
 ```
 
 The same source can be stored in the tool file's `api_contract` object: `backend_repository`, `backend_commit`, `backend_worktree`, and `openapi_path`. Explicit CLI values take precedence. Verification modes reject source replacement and `--write`; upstream verification always uses formal `openapi/source.json` provenance. Missing pinned sources, unreadable Git objects, and mismatched upstream content fail without falling back to branches or working files.

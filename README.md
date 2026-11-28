@@ -174,10 +174,10 @@ corepack pnpm check --stage browser --real --fixture business --server preview -
 按已提交的后端来源正式同步时，在前端运行下列命令；默认只校验和预览，显式 `--write` 才替换正式契约与来源清单。来源只能是完整的 40 字符提交 SHA。提供绝对 `--backend-worktree` 时只读取该 SHA 的 Git 对象，不读取工作区中的未提交文件；省略工作树时读取 GitHub 固定提交。`--openapi-path` 可指定不含路径穿越的仓库相对 JSON 路径，默认 `openapi/openapi.json`。
 
 ```powershell
-node scripts/sync-api-contract.mjs --backend-repository owner/backend --backend-commit <SHA> --backend-worktree D:/project/rustProject/ryframe/ryframe
-node scripts/sync-api-contract.mjs --backend-repository owner/backend --backend-commit <SHA> --backend-worktree D:/project/rustProject/ryframe/ryframe --write
-node scripts/sync-api-contract.mjs --verify-local
-node scripts/sync-api-contract.mjs --verify-upstream --backend-worktree D:/project/rustProject/ryframe/ryframe
+node scripts/sync-api-contract.ts --backend-repository owner/backend --backend-commit <SHA> --backend-worktree D:/project/rustProject/ryframe/ryframe
+node scripts/sync-api-contract.ts --backend-repository owner/backend --backend-commit <SHA> --backend-worktree D:/project/rustProject/ryframe/ryframe --write
+node scripts/sync-api-contract.ts --verify-local
+node scripts/sync-api-contract.ts --verify-upstream --backend-worktree D:/project/rustProject/ryframe/ryframe
 ```
 
 同样的来源可写入工具文件的 `api_contract` 对象：`backend_repository`、`backend_commit`、`backend_worktree`、`openapi_path`；显式 CLI 值优先。校验模式不接受来源替换或 `--write`，上游核验始终使用正式 `openapi/source.json` 的来源。缺少固定来源、Git 对象不可读或上游正文不一致时失败，不回退到分支或工作区文件。

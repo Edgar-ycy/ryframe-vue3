@@ -9,6 +9,7 @@ import {
   normalizeOpenApiPath,
   normalizeRepository,
   parseContract,
+  type validateMetadata,
   verifyLocalContractState,
   writeFormalContract,
 } from './api-contract-state.ts'
@@ -19,11 +20,28 @@ import { optionalManagedFile } from './application-config-files.ts'
 
 const execFileAsync = promisify(execFile)
 
-function sourceUrl(metadata) {
+type PinnedSource = Pick<
+  ReturnType<typeof validateMetadata>,
+  'schema_version' | 'backend_repository' | 'backend_commit' | 'openapi_path'
+>
+type SourceOptions = Partial<Record<Exclude<keyof PinnedSource, 'schema_version'>, unknown>>
+type SyncOptions<Worktree = string> = SourceOptions & {
+  mode: 'sync' | '--verify-local' | '--verify-upstream'
+  write: boolean
+  backend_worktree?: Worktree
+}
+type ExecuteGit = (
+  command: string,
+  args: string[],
+  options: { encoding: 'buffer'; maxBuffer: number },
+) => Promise<{ stdout: Uint8Array }>
+type ReadSource = (metadata: PinnedSource, backendWorktree: string | undefined) => Promise<Buffer>
+
+function sourceUrl(metadata: PinnedSource) {
   return `https://raw.githubusercontent.com/${metadata.backend_repository}/${metadata.backend_commit}/${metadata.openapi_path}`
 }
 
-function contentsApiUrl(metadata) {
+function contentsApiUrl(metadata: PinnedSource) {
   const sourcePath = metadata.openapi_path
     .split('/')
     .map((segment) => encodeURIComponent(segment))
@@ -31,7 +49,7 @@ function contentsApiUrl(metadata) {
   return `https://api.github.com/repos/${metadata.backend_repository}/contents/${sourcePath}?ref=${metadata.backend_commit}`
 }
 
-async function fetchRemoteSource(value, headers) {
+async function fetchRemoteSource(value: string, headers?: Record<string, string>) {
   const response = await fetch(value, { headers, redirect: 'error' })
   if (!response.ok) {
     throw new Error(`读取 OpenAPI 契约失败：${response.status} ${response.statusText}`)
@@ -39,7 +57,7 @@ async function fetchRemoteSource(value, headers) {
   return Buffer.from(await response.arrayBuffer())
 }
 
-async function readRemoteSource(metadata) {
+async function readRemoteSource(metadata: PinnedSource) {
   const rawUrl = sourceUrl(metadata)
   try {
     return await fetchRemoteSource(rawUrl)
@@ -53,7 +71,7 @@ async function readRemoteSource(metadata) {
       })
     } catch (apiError) {
       throw new Error(
-        `无法从 GitHub Raw（${rawError.message}）或 Contents API（${apiError.message}）` +
+        `无法从 GitHub Raw（${(rawError as Error).message}）或 Contents API（${(apiError as Error).message}）` +
           '读取固定的 OpenAPI 契约',
         { cause: apiError },
       )
@@ -61,7 +79,11 @@ async function readRemoteSource(metadata) {
   }
 }
 
-export async function readPinnedSource(metadata, backendWorktree, execute = execFileAsync) {
+export async function readPinnedSource(
+  metadata: PinnedSource,
+  backendWorktree: string | undefined,
+  execute: ExecuteGit = execFileAsync,
+) {
   if (!backendWorktree) return readRemoteSource(metadata)
 
   const objectName = `${metadata.backend_commit}:${metadata.openapi_path}`
@@ -74,45 +96,47 @@ export async function readPinnedSource(metadata, backendWorktree, execute = exec
     return Buffer.from(stdout)
   } catch (error) {
     throw new Error(
-      `无法从后端 Git 对象 ${objectName} 读取 OpenAPI；请确认工作区和提交 SHA 正确：${error.message}`,
+      `无法从后端 Git 对象 ${objectName} 读取 OpenAPI；请确认工作区和提交 SHA 正确：${(error as Error).message}`,
       { cause: error },
     )
   }
 }
 
-function pinnedSourceLabel(metadata, backendWorktree) {
+function pinnedSourceLabel(metadata: PinnedSource, backendWorktree?: string) {
   return backendWorktree
     ? `${path.resolve(backendWorktree)} Git 对象 ${metadata.backend_commit}:${metadata.openapi_path}`
     : sourceUrl(metadata)
 }
 
-export function parseSyncArguments(argv) {
-  const options = { mode: 'sync', write: false }
+export function parseSyncArguments(argv: string[]): SyncOptions {
+  const options: SyncOptions = { mode: 'sync', write: false }
   const fields = {
     '--backend-repository': 'backend_repository',
     '--backend-commit': 'backend_commit',
     '--openapi-path': 'openapi_path',
     '--backend-worktree': 'backend_worktree',
-  }
+  } as const
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index]
     if (flag === '--write') {
       if (options.write) throw new Error('--write 不能重复')
       options.write = true
-    } else if (['--verify-local', '--verify-upstream'].includes(flag)) {
+    } else if (flag === '--verify-local' || flag === '--verify-upstream') {
       if (options.mode !== 'sync') throw new Error('校验模式不能重复或混用')
       options.mode = flag
-    } else if (fields[flag]) {
+    } else {
+      const field = fields[flag as keyof typeof fields]
+      if (!field) throw new Error('契约同步参数无效；请核对 CLI 参数')
       const value = argv[++index]
-      if (!value || value.startsWith('--') || options[fields[flag]] !== undefined)
+      if (!value || value.startsWith('--') || options[field] !== undefined)
         throw new Error('契约同步参数缺少值或重复')
-      options[fields[flag]] = value
-    } else throw new Error('契约同步参数无效；请核对 CLI 参数')
+      options[field] = value
+    }
   }
   if (
     options.mode !== 'sync' &&
     (options.write ||
-      ['backend_repository', 'backend_commit', 'openapi_path'].some(
+      (['backend_repository', 'backend_commit', 'openapi_path'] as const).some(
         (key) => options[key] !== undefined,
       ))
   )
@@ -122,8 +146,8 @@ export function parseSyncArguments(argv) {
   return options
 }
 
-export function syncMetadata(options) {
-  const metadata = {
+export function syncMetadata(options: SourceOptions): PinnedSource {
+  const metadata: PinnedSource = {
     schema_version: 1,
     backend_repository: normalizeRepository(options.backend_repository),
     backend_commit: normalizeCommit(options.backend_commit),
@@ -134,7 +158,7 @@ export function syncMetadata(options) {
   return metadata
 }
 
-async function sync(root, options, readSource) {
+async function sync(root: string, options: SyncOptions, readSource: ReadSource) {
   const metadata = syncMetadata(options)
   const source = pinnedSourceLabel(metadata, options.backend_worktree)
   const document = parseContract(await readSource(metadata, options.backend_worktree), source)
@@ -152,7 +176,7 @@ async function sync(root, options, readSource) {
   )
 }
 
-async function verifyUpstream(root, options, readSource) {
+async function verifyUpstream(root: string, options: SyncOptions, readSource: ReadSource) {
   const local = await verifyLocalContractState(root)
   if (local.mode !== 'formal') {
     throw new Error(
@@ -171,20 +195,23 @@ async function verifyUpstream(root, options, readSource) {
   )
 }
 
-export async function runSync(options, root = process.cwd(), readSource = readPinnedSource) {
+export async function runSync(
+  options: SyncOptions,
+  root = process.cwd(),
+  readSource: ReadSource = readPinnedSource,
+) {
   if (options.mode === '--verify-local') {
     const local = await verifyLocalContractState(root)
     console.log(`本地 OpenAPI ${local.mode === 'candidate' ? '候选态' : '正式态'}校验通过`)
     return
   }
   const tools = loadToolInputs(root)
-  const configured = tools.value.api_contract ?? {}
-  toolObject(
-    configured,
+  const configured = toolObject(
+    tools.value.api_contract ?? {},
     ['backend_repository', 'backend_commit', 'openapi_path', 'backend_worktree'],
     'api_contract',
   )
-  const selected = { ...configured, ...options }
+  const selected: SyncOptions<unknown> = { ...configured, ...options }
   if (
     selected.backend_worktree !== undefined &&
     (typeof selected.backend_worktree !== 'string' ||
@@ -192,19 +219,20 @@ export async function runSync(options, root = process.cwd(), readSource = readPi
       /[\0\r\n]/u.test(selected.backend_worktree))
   )
     throw new Error('backend_worktree 必须是明确的绝对路径')
-  const checkedSource = async (...args) => {
+  const checkedOptions = selected as SyncOptions
+  const checkedSource: ReadSource = async (...args) => {
     const bytes = await readSource(...args)
     if (JSON.stringify(tools.files) !== JSON.stringify(loadToolInputs(root).files))
       throw new Error('契约同步期间工具配置漂移；请稳定配置后重试')
     return bytes
   }
-  if (options.mode === 'sync') await sync(root, selected, checkedSource)
-  else await verifyUpstream(root, selected, checkedSource)
+  if (options.mode === 'sync') await sync(root, checkedOptions, checkedSource)
+  else await verifyUpstream(root, checkedOptions, checkedSource)
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
-  runSync(parseSyncArguments(process.argv.slice(2))).catch((error) => {
-    console.error(error.message)
+  runSync(parseSyncArguments(process.argv.slice(2))).catch((error: unknown) => {
+    console.error((error as Error).message)
     process.exitCode = 1
   })
 }

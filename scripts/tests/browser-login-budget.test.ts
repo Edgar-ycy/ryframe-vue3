@@ -3,12 +3,14 @@ import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { createLoginBudget, fixedClientAddress } from '../browser-login-budget.ts'
 import type { LoginLedger } from '../browser-login-budget-model.ts'
 
 const identity = { tenantId: 'system', username: 'admin' }
 const address = '198.18.1.2'
+const childEntry = fileURLToPath(new URL('./browser-login-budget-child.ts', import.meta.url))
 
 type LoginOptions = Parameters<typeof createLoginBudget>[0]
 
@@ -92,22 +94,11 @@ test('身份归一化后的 principal 跨客户共享预算；同 IP 换用户�
 
 test('多个进程并发预约经原子锁串行记账，不会丢失消费次数', async (t) => {
   const value = fixture(t)
-  const module = new URL('../browser-login-budget.ts', import.meta.url).href
-  const source = `
-    import { createLoginBudget } from ${JSON.stringify(module)}
-    const budget = createLoginBudget({ statePath: process.argv[1], scope: 'login-test',
-      capacity: 5, windowMs: 60000, now: () => 1000 })
-    for (let index = 0; index < Number(process.argv[2]); index += 1) {
-      await budget.reserve({ tenantId: 'system', username: 'admin' }, '198.18.1.2')
-    }
-  `
   await Promise.all(
     [2, 3].map((count) =>
-      promisify(execFile)(
-        process.execPath,
-        ['--input-type=module', '-e', source, value.statePath, String(count)],
-        { windowsHide: true },
-      ),
+      promisify(execFile)(process.execPath, [childEntry, value.statePath, String(count)], {
+        windowsHide: true,
+      }),
     ),
   )
   assert.deepEqual(
@@ -120,16 +111,7 @@ test('多个进程并发预约经原子锁串行记账，不会丢失消费次�
 
 test('进程重启继承未完成预约，预约后退出只在窗口过去后释放预算', async (t) => {
   const value = fixture(t)
-  const module = new URL('../browser-login-budget.ts', import.meta.url).href
-  const source = `
-    import { createLoginBudget } from ${JSON.stringify(module)}
-    const budget = createLoginBudget({ statePath: process.argv[1], scope: 'login-test',
-      capacity: 5, windowMs: 60000, now: () => 1000 })
-    for (let index = 0; index < 5; index += 1) {
-      await budget.reserve({ tenantId: 'system', username: 'admin' }, '198.18.1.2')
-    }
-  `
-  execFileSync(process.execPath, ['--input-type=module', '-e', source, value.statePath], {
+  execFileSync(process.execPath, [childEntry, value.statePath, '5'], {
     windowsHide: true,
   })
   assert.equal(Object.values(value.read().buckets)[0].completedAt, null)

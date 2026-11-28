@@ -1,23 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { buildTasks } from '../build.ts'
 
-const source = String.raw`
-import fs from 'node:fs'
-import childProcess from 'node:child_process'
-import { syncBuiltinESMExports } from 'node:module'
-const { parseBuildArguments, runBuild } = await import(process.argv[1])
-const forbidden = () => { throw new Error('plan 禁止文件 IO、Git 或派生进程') }
-for (const name of [
-  'readFileSync', 'writeFileSync', 'lstatSync', 'realpathSync', 'mkdirSync',
-  'openSync', 'renameSync', 'existsSync', 'readdirSync', 'statSync',
-]) fs[name] = forbidden
-for (const name of ['execFileSync', 'spawnSync', 'spawn', 'exec']) childProcess[name] = forbidden
-syncBuiltinESMExports()
-const result = runBuild('/must-not-be-read', parseBuildArguments(JSON.parse(process.argv[2])))
-console.log(JSON.stringify(result))
-`
+const childEntry = fileURLToPath(new URL('./build-plan-isolation-child.ts', import.meta.url))
 
 test('默认与 formal SHA 的 plan 均不读取文件或 Git、不写 descriptor、不派生任务', () => {
   for (const sourceCommit of [undefined, 'a'.repeat(40)]) {
@@ -25,13 +12,7 @@ test('默认与 formal SHA 的 plan 均不读取文件或 Git、不写 descripto
     if (sourceCommit) args.push('--source-commit', sourceCommit)
     const result = spawnSync(
       process.execPath,
-      [
-        '--input-type=module',
-        '-e',
-        source,
-        new URL('../build.ts', import.meta.url).href,
-        JSON.stringify(args),
-      ],
+      [childEntry, new URL('../build.ts', import.meta.url).href, JSON.stringify(args)],
       {
         env: { ...process.env, APP_ENV: 'invalid-unread-selection' },
         encoding: 'utf8',

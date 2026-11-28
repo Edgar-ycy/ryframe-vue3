@@ -11,6 +11,7 @@ import type { ApplicationConfiguration } from '../application-config.ts'
 
 const repository = fileURLToPath(new URL('../..', import.meta.url))
 const loader = new URL('../application-config.ts', import.meta.url).href
+const childEntry = fileURLToPath(new URL('./application-config-child.ts', import.meta.url))
 export const defaults = {
   api_origin: '',
   server: { host: 'localhost', port: 5173, proxy_target: 'http://localhost:8080' },
@@ -33,11 +34,7 @@ export function fixture(t: TestContext) {
 }
 
 export function child(root: string, environment: NodeJS.ProcessEnv): ApplicationConfiguration {
-  const script = [
-    'const {loadApplicationConfig}=await import(process.argv[1])',
-    'console.log(JSON.stringify(loadApplicationConfig(process.argv[2])))',
-  ].join(';')
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, loader, root], {
+  const result = spawnSync(process.execPath, [childEntry, loader, root], {
     env: environment,
     encoding: 'utf8',
     windowsHide: true,

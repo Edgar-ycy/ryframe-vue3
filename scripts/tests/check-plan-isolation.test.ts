@@ -1,28 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import type { CheckTask } from '../check-plan.ts'
 
-const source = String.raw`
-import fs from 'node:fs'
-import promises from 'node:fs/promises'
-import childProcess from 'node:child_process'
-import { syncBuiltinESMExports } from 'node:module'
-const { runCheck } = await import(process.argv[1])
-const { parseArguments } = await import(process.argv[2])
-const forbidden = () => { throw new Error('plan 禁止输入读取、写入或派生进程') }
-for (const name of [
-  'readFileSync', 'writeFileSync', 'lstatSync', 'realpathSync', 'mkdirSync',
-  'openSync', 'renameSync', 'existsSync', 'readdirSync', 'statSync',
-  'readFile', 'writeFile', 'open', 'mkdir', 'access',
-]) fs[name] = forbidden
-for (const name of ['readFile', 'writeFile', 'open', 'mkdir', 'access', 'stat', 'lstat']) {
-  promises[name] = forbidden
-}
-for (const name of ['execFileSync', 'spawnSync', 'spawn', 'exec']) childProcess[name] = forbidden
-syncBuiltinESMExports()
-await runCheck(parseArguments(JSON.parse(process.argv[3])))
-`
+const childEntry = fileURLToPath(new URL('./check-plan-isolation-child.ts', import.meta.url))
 
 test('普通、生成页面与 ctx contract/full 的 plan 不读输入、不落盘、不派生进程', () => {
   for (const stage of ['contract', 'full', 'unit', 'browser']) {
@@ -39,9 +21,7 @@ test('普通、生成页面与 ctx contract/full 的 plan 不读输入、不落�
       const result = spawnSync(
         process.execPath,
         [
-          '--input-type=module',
-          '-e',
-          source,
+          childEntry,
           new URL('../check.ts', import.meta.url).href,
           new URL('../check-plan.ts', import.meta.url).href,
           JSON.stringify(args),

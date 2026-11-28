@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { sha256 } from './build-source-inventory.ts'
-import { restoreProofBindings } from './restore-proof.mjs'
+import { restoreProofBindings } from './restore-proof-bindings.ts'
 import {
   inspectRestoreRuntimeReceipt,
   restoreRuntimeBinding,

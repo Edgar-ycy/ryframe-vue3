@@ -7,7 +7,8 @@ import type {
   TestCase,
   TestResult,
 } from '@playwright/test/reporter'
-import { buildRestoreEvidence, restoreProofBindings } from './restore-proof.mjs'
+import { restoreProofBindings } from './restore-proof-bindings.ts'
+import { buildRestoreEvidence } from './restore-proof.ts'
 import { sha256 } from './build-source-inventory.ts'
 import type { RestoreDatasetAuthorityRecord } from './restore-dataset-record.ts'
 import { verifyRestoreDatasetAuthority } from './restore-dataset.ts'

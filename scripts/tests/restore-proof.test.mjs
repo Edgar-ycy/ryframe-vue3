@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
-import { buildRestoreEvidence, requiredScenarios, restoreProofBindings } from '../restore-proof.mjs'
+import { restoreProofBindings } from '../restore-proof-bindings.ts'
+import { buildRestoreEvidence, requiredScenarios } from '../restore-proof.ts'
 import { sha256 } from '../build-source-inventory.ts'
 import {
   b0BuildSources,

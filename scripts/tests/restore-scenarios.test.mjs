@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import test from 'node:test'
 import { sha256 } from '../build-source-inventory.ts'
-import { requiredScenarios } from '../restore-proof.mjs'
+import { requiredScenarios } from '../restore-proof.ts'
 import { realTestSelection, restoreSpecs } from '../restore-scenarios.ts'
 import {
   b0BuildSources,

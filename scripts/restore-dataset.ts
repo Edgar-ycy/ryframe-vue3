@@ -15,7 +15,7 @@ import {
   samePath,
   stableFile,
 } from './restore-dataset-record.ts'
-import { restoreProofBindings } from './restore-proof.mjs'
+import { restoreProofBindings } from './restore-proof-bindings.ts'
 import { inspectRestoreRuntimeReceipt, restoreRuntimeBinding } from './restore-runtime-receipt.ts'
 import { evidenceDirectory, evidenceFile, verifiedCheckout } from './restore-verification.mjs'
 import { toolProcessEnvironment } from './tool-inputs.ts'

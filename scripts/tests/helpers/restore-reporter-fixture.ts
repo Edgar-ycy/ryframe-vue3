@@ -8,12 +8,10 @@ import type {
   RestoreDatasetAuthorityRecord,
   RestoreFileDescriptor,
 } from '../../restore-dataset-record.ts'
-import * as restoreProof from '../../restore-proof.mjs'
+import * as restoreProof from '../../restore-proof.ts'
 import RestoreReporter from '../../restore-reporter.ts'
 
-export const { requiredScenarios } = restoreProof as typeof restoreProof & {
-  requiredScenarios: readonly string[]
-}
+export const { requiredScenarios } = restoreProof
 
 type RuntimeFixture = {
   paths: Record<'backendProductRoot' | 'backendExecutionRoot' | 'frontendRoot' | 'bindings', string>

@@ -1,9 +1,7 @@
 import path from 'node:path'
 import { sha256 } from './build-source-inventory.ts'
-import {
-  verifyRestoreDatasetAuthority,
-  type RestoreDatasetAuthorityRecord,
-} from './restore-dataset.mjs'
+import type { RestoreDatasetAuthorityRecord } from './restore-dataset-record.ts'
+import { verifyRestoreDatasetAuthority } from './restore-dataset.ts'
 import { restoreProofBindings } from './restore-proof.mjs'
 import { inspectRestoreRuntimeReceipt, restoreRuntimeBinding } from './restore-runtime-receipt.ts'
 import { evidenceDirectory, evidenceFile, verifiedCheckout } from './restore-verification.mjs'

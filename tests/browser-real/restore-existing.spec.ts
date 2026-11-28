@@ -9,8 +9,8 @@ import { expectCleanDiagnostics, observeDiagnostics } from '../browser/support/d
 import {
   restoreDatasetAuthority,
   restoreDatasetEvidence,
-  verifyRestoredDataset,
-} from '../../scripts/restore-dataset.mjs'
+} from '../../scripts/restore-dataset-record.ts'
+import { verifyRestoredDataset } from '../../scripts/restore-dataset.ts'
 import { bindWorkerTool } from '../../scripts/worker-tool.ts'
 
 test('恢复前已有岗位与文件在全部参考租户中仍可读取', async ({ newClientContext }, info) => {

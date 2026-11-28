@@ -1,5 +1,5 @@
 import type { Buffer } from 'node:buffer'
-import type { RestoreFileDescriptor } from './restore-dataset.mjs'
+import type { RestoreFileDescriptor } from './restore-dataset-record.ts'
 
 export function restoreProofBindings(bytes: Uint8Array): {
   bindings: Record<string, unknown>

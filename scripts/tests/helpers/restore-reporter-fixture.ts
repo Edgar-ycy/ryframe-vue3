@@ -7,7 +7,7 @@ import { sha256 } from '../../build-source-inventory.ts'
 import type {
   RestoreDatasetAuthorityRecord,
   RestoreFileDescriptor,
-} from '../../restore-dataset.mjs'
+} from '../../restore-dataset-record.ts'
 import * as restoreProof from '../../restore-proof.mjs'
 import RestoreReporter from '../../restore-reporter.ts'
 

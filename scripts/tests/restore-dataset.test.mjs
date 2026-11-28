@@ -7,9 +7,8 @@ import {
   datasetDigest,
   restoreDatasetAuthority,
   restoreDatasetEvidence,
-  verifyRestoreDatasetAuthority,
-  verifyRestoredDataset,
-} from '../restore-dataset.mjs'
+} from '../restore-dataset-record.ts'
+import { verifyRestoreDatasetAuthority, verifyRestoredDataset } from '../restore-dataset.ts'
 import { evidenceFile } from '../restore-verification.mjs'
 import { fixture } from './restore-dataset-fixture.mjs'
 

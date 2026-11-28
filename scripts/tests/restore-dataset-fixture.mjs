@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
-import { datasetDigest } from '../restore-dataset.mjs'
+import { datasetDigest } from '../restore-dataset-record.ts'
 import {
   b0BuildSources,
   legacyB0FrontendBuild,

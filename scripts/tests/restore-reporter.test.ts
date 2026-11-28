@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { sha256 } from '../build-source-inventory.ts'
-import type { RestoreFileDescriptor } from '../restore-dataset.mjs'
+import type { RestoreFileDescriptor } from '../restore-dataset-record.ts'
 import { fixture, reporterConfig, requiredScenarios } from './helpers/restore-reporter-fixture.ts'
 
 type RestoreReporterFixture = ReturnType<typeof fixture>

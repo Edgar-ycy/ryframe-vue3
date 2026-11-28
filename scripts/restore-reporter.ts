@@ -9,10 +9,8 @@ import type {
 } from '@playwright/test/reporter'
 import { buildRestoreEvidence, restoreProofBindings } from './restore-proof.mjs'
 import { sha256 } from './build-source-inventory.ts'
-import {
-  verifyRestoreDatasetAuthority,
-  type RestoreDatasetAuthorityRecord,
-} from './restore-dataset.mjs'
+import type { RestoreDatasetAuthorityRecord } from './restore-dataset-record.ts'
+import { verifyRestoreDatasetAuthority } from './restore-dataset.ts'
 import { restoreRuntimeBinding } from './restore-runtime-receipt.ts'
 import {
   evidenceDirectory,

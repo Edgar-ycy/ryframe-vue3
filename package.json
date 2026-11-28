@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "check": "node scripts/check.mjs",
+    "check": "node scripts/check.ts",
     "build": "node scripts/build.ts",
     "generate": "node scripts/generate-api-artifacts.ts"
   },

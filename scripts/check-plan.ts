@@ -1,27 +1,37 @@
-import { toolProcessEnvironment } from './tool-inputs.ts'
-import { readFile } from 'node:fs/promises'
-import path from 'node:path'
-import process from 'node:process'
-import console from 'node:console'
-import { spawn } from 'node:child_process'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+const stages = ['contract', 'static', 'unit', 'build', 'browser', 'full'] as const
+type CheckStage = (typeof stages)[number]
 
-import { verifyLocalContractState } from './api-contract-state.ts'
-import { readConsumerContext } from './consumer-context.ts'
+type CheckOptions = {
+  generated?: boolean
+  spec?: string
+  consumerContext?: string
+} & (
+  | { real: true; fixture: string; server: string }
+  | { real?: false; fixture?: never; server?: never }
+)
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+export type CheckArguments = CheckOptions & { full: boolean; stage: CheckStage; plan: boolean }
 
-export function parseArguments(argv) {
+export type CheckTask =
+  | { name: string; node: string[]; args?: never; dependsOn?: string[] }
+  | { name: string; args: string[]; node?: never }
+  | { name: 'contract'; node?: never; args?: never }
+
+function isCheckStage(value: string): value is CheckStage {
+  return stages.some((stage) => stage === value)
+}
+
+export function parseArguments(argv: string[]): CheckArguments {
   let stage = 'contract'
   let full = false
   let explicitStage = false
   let plan = false
   let real = false
   let generated = false
-  let spec
-  let fixture
-  let server
-  let consumerContext
+  let spec: string | undefined
+  let fixture: string | undefined
+  let server: string | undefined
+  let consumerContext: string | undefined
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index]
     if (value === '--generated') {
@@ -74,7 +84,7 @@ export function parseArguments(argv) {
   }
   if (full && explicitStage) throw new Error('--full 不能与 --stage 同时使用')
   const selected = full ? 'full' : stage
-  if (!['contract', 'static', 'unit', 'build', 'browser', 'full'].includes(selected)) {
+  if (!isCheckStage(selected)) {
     throw new Error(`未知检查阶段：${selected}`)
   }
   if ((real || fixture || server || generated) && selected !== 'browser')
@@ -90,18 +100,18 @@ export function parseArguments(argv) {
   if (consumerContext && !['contract', 'full'].includes(selected)) {
     throw new Error('--consumer-context 只能用于 contract 或 full 阶段')
   }
-  return {
+  const options = {
     full,
     stage: selected,
     plan,
     ...(generated ? { generated } : {}),
     ...(spec !== undefined ? { spec } : {}),
     ...(consumerContext ? { consumerContext } : {}),
-    ...(real ? { real, fixture: fixture || 'core', server: server || 'dev' } : {}),
   }
+  return real ? { ...options, real, fixture: fixture || 'core', server: server || 'dev' } : options
 }
 
-export function checkTasks(stage, options = {}) {
+export function checkTasks(stage: CheckStage, options: CheckOptions = {}): CheckTask[] {
   if (
     options.generated &&
     (stage !== 'browser' || !options.real || (options.fixture && options.fixture !== 'core'))
@@ -136,7 +146,7 @@ export function checkTasks(stage, options = {}) {
         ],
       },
     ]
-  const tasks = {
+  const tasks: Record<Exclude<CheckStage, 'full'>, CheckTask[]> = {
     contract: [
       { name: 'contract' },
       ...(options.consumerContext
@@ -173,110 +183,10 @@ export function checkTasks(stage, options = {}) {
     browser: [{ name: 'browser-smoke', node: ['scripts/run-browser.ts'] }],
   }
   if (stage === 'full') {
-    return ['contract', 'static', 'unit', 'build'].flatMap((name) =>
+    return (['contract', 'static', 'unit', 'build'] as const).flatMap((name) =>
       checkTasks(name, name === 'contract' ? options : {}),
     )
   }
   if (!tasks[stage]) throw new Error(`未知检查阶段：${stage}`)
   return tasks[stage]
-}
-
-export function checkTaskEnvironment(_task, environment = process.env) {
-  return {
-    ...toolProcessEnvironment(environment),
-  }
-}
-
-function runTask(task, consumer) {
-  if (task.name === 'contract') return runContractCheck(consumer?.arguments)
-  return new Promise((resolve, reject) => {
-    const windows = process.platform === 'win32'
-    const command = windows || task.node ? process.execPath : 'corepack'
-    const corepack = path.join(
-      path.dirname(process.execPath),
-      'node_modules/corepack/dist/corepack.js',
-    )
-    const args = task.node ?? [...(windows ? [corepack] : []), 'pnpm', ...task.args]
-    const child = spawn(command, args, {
-      cwd: root,
-      env: checkTaskEnvironment(task),
-      stdio: 'inherit',
-      windowsHide: true,
-    })
-    child.once('error', reject)
-    child.once('exit', (code, signal) => {
-      if (signal || code !== 0) reject(new Error(`${task.name} 失败：${signal ?? code}`))
-      else resolve()
-    })
-  })
-}
-
-function runNodeScript(script, args) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [path.join(root, 'scripts', script), ...args], {
-      cwd: root,
-      env: process.env,
-      stdio: 'inherit',
-      windowsHide: true,
-    })
-    child.once('error', reject)
-    child.once('exit', (code, signal) => {
-      if (signal) reject(new Error(`${script} 被信号终止：${signal}`))
-      else if (code !== 0) reject(new Error(`${script} 失败，退出码 ${code}`))
-      else resolve()
-    })
-  })
-}
-
-async function runContractCheck(consumer) {
-  const state = await verifyLocalContractState(root)
-  if (consumer) {
-    if (consumer.get('--mode') !== state.mode) throw new Error('前端契约状态与消费检查模式不一致')
-    const backendOpenapi = await readFile(consumer.get('--openapi'))
-    verifyConsumerDocument(state, backendOpenapi)
-    if (state.metadata.backend_repository !== consumer.get('--backend-repository')) {
-      throw new Error('openapi/source.json 未指向本次后端仓库')
-    }
-    if (
-      state.mode === 'formal' &&
-      consumer.get('--require-pin') === 'true' &&
-      state.metadata.backend_commit !== consumer.get('--backend-commit')
-    ) {
-      throw new Error('正式前端契约未锁定本次后端提交')
-    }
-  }
-  await runNodeScript('generate-api-artifacts.ts', ['--check'])
-  console.log(`契约门禁通过（${state.mode}）`)
-}
-
-export function verifyConsumerDocument(state, backendOpenapi) {
-  if (!state.bytes.equals(backendOpenapi)) throw new Error('前端 OpenAPI 与后端本次快照不一致')
-}
-
-export async function runCheck(options) {
-  const tasks = checkTasks(options.stage, options)
-  if (options.plan) {
-    console.log(JSON.stringify({ stage: options.stage, tasks }, null, 2))
-    return
-  }
-  const consumer = options.consumerContext ? readConsumerContext(options.consumerContext) : null
-  for (const task of tasks) {
-    consumer?.verifyUnchanged()
-    try {
-      await runTask(task, consumer)
-    } finally {
-      consumer?.verifyUnchanged()
-    }
-  }
-}
-
-const isMain =
-  process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
-if (isMain) {
-  Promise.resolve()
-    .then(() => runCheck(parseArguments(process.argv.slice(2))))
-    .catch((error) => {
-      console.error(error.stack ?? error.message)
-      process.exitCode = 1
-    })
 }

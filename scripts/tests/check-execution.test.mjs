@@ -7,7 +7,8 @@ import { syncBuiltinESMExports } from 'node:module'
 import path from 'node:path'
 import test from 'node:test'
 import { canonicalJson, sha256 } from '../api-contract-state.ts'
-import { parseArguments, runCheck } from '../check.mjs'
+import { parseArguments } from '../check-plan.ts'
+import { runCheck } from '../check.ts'
 import { consumerFixture } from './consumer-context-fixture.mjs'
 
 function contractState() {

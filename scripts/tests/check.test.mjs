@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {
-  checkTaskEnvironment,
-  checkTasks,
-  parseArguments,
-  verifyConsumerDocument,
-} from '../check.mjs'
+import { checkTasks, parseArguments } from '../check-plan.ts'
+import { checkTaskEnvironment, verifyConsumerDocument } from '../check.ts'
 
 test('浏览器任务通过 CLI 控制，子进程只继承应用选择与第三方环境', () => {
   const inherited = {

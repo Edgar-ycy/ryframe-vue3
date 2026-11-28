@@ -7,7 +7,8 @@ import fs from 'node:fs'
 import promises from 'node:fs/promises'
 import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
-const { parseArguments, runCheck } = await import(process.argv[1])
+const { runCheck } = await import(process.argv[1])
+const { parseArguments } = await import(process.argv[2])
 const forbidden = () => { throw new Error('plan 禁止输入读取、写入或派生进程') }
 for (const name of [
   'readFileSync', 'writeFileSync', 'lstatSync', 'realpathSync', 'mkdirSync',
@@ -19,7 +20,7 @@ for (const name of ['readFile', 'writeFile', 'open', 'mkdir', 'access', 'stat', 
 }
 for (const name of ['execFileSync', 'spawnSync', 'spawn', 'exec']) childProcess[name] = forbidden
 syncBuiltinESMExports()
-await runCheck(parseArguments(JSON.parse(process.argv[2])))
+await runCheck(parseArguments(JSON.parse(process.argv[3])))
 `
 
 test('普通、生成页面与 ctx contract/full 的 plan 不读输入、不落盘、不派生进程', () => {
@@ -40,7 +41,8 @@ test('普通、生成页面与 ctx contract/full 的 plan 不读输入、不落�
           '--input-type=module',
           '-e',
           source,
-          new URL('../check.mjs', import.meta.url).href,
+          new URL('../check.ts', import.meta.url).href,
+          new URL('../check-plan.ts', import.meta.url).href,
           JSON.stringify(args),
         ],
         { encoding: 'utf8', windowsHide: true },

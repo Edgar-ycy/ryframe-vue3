@@ -3,6 +3,7 @@ import { registerHooks } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { RealBrowserEnvironment } from '../real-browser-environment.ts'
+import type { RealPreviewPorts } from './real-preview-ports-fixture.ts'
 
 // 仅替换配置的外部端口；实际 TS 配置与 node:fs 均由 Node 原样加载。
 const [configFile, root] = process.argv.slice(2)
@@ -21,14 +22,14 @@ const directories = () => ({
 const trace: { port: string; args: unknown[]; directories: ReturnType<typeof directories> }[] = []
 const record = (port: string, args: unknown[]) =>
   trace.push({ port, args, directories: directories() })
-const environment = {
+const environment: ReturnType<RealPreviewPorts['environment']> = {
   fixture: 'core',
   port: 5199,
   runId: 'entry-fixture',
   serverMode: scenario.serverMode,
   baseURL: scenario.baseURL,
 }
-const fixturePorts = {
+const fixturePorts: RealPreviewPorts = {
   environment() {
     record('environment', [])
     if (scenario.environmentError) throw new Error('fixture: invalid environment')
@@ -48,25 +49,20 @@ const fixturePorts = {
   },
 }
 const key = '__realPreviewEntryPorts'
-const fixtureGlobal = globalThis as typeof globalThis & { [key]?: typeof fixturePorts }
+const fixtureGlobal = globalThis as typeof globalThis & { [key]?: RealPreviewPorts }
 fixtureGlobal[key] = fixturePorts
-const ports = new Map<string, readonly [string, keyof typeof fixturePorts]>([
-  ['@playwright/test', ['defineConfig', 'defineConfig']],
-  ['./scripts/real-browser-environment.ts', ['loadRealBrowserEnvironment', 'environment']],
-  ['./scripts/restore-build.ts', ['verifyBuildReceipt', 'receipt']],
-  ['./scripts/restore-scenarios.ts', ['realTestSelection', 'selection']],
+const ports = new Set([
+  '@playwright/test',
+  './scripts/real-browser-environment.ts',
+  './scripts/restore-build.ts',
+  './scripts/restore-scenarios.ts',
 ])
 const configURL = pathToFileURL(configFile).href
-const sources = new Map<string, string>()
-for (const [specifier, [name, port]] of ports) {
-  const source = `export const ${name} = globalThis.${key}.${port}`
-  sources.set(specifier, `data:text/javascript,${encodeURIComponent(source)}`)
-}
+const portsURL = new URL('./real-preview-ports-fixture.ts', import.meta.url).href
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
-    const source = sources.get(specifier)
-    if (context.parentURL === configURL && source !== undefined)
-      return { url: source, shortCircuit: true }
+    if (context.parentURL === configURL && ports.has(specifier))
+      return { url: portsURL, shortCircuit: true }
     return nextResolve(specifier, context)
   },
 })

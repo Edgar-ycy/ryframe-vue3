@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { buildEnvironment, fixture } from './restore-build-fixture.ts'
+import { buildEnvironment, fixture, fixtureProgram } from './restore-build-fixture.ts'
 import { buildSourceSnapshot } from '../build-source.ts'
 import { captureSourceInventory } from '../build-source-inventory.ts'
 import { sourceDomains } from '../build-source-domains.ts'
@@ -103,7 +103,7 @@ test('公开配置文件、构建参数和工具链变化都不能复用收据',
   assert.throws(() => verifyBuildReceipt(root, withoutObservedPnpm), /Corepack pnpm/u)
   const fakePnpm = path.join(root, '.local-tests/fake-pnpm.mjs')
   mkdirSync(path.dirname(fakePnpm), { recursive: true })
-  writeFileSync(fakePnpm, "console.log('10.0.0')\n")
+  writeFileSync(fakePnpm, fixtureProgram('restore-build-wrong-pnpm', 'mjs'))
   assert.throws(
     () => verifyBuildReceipt(root, { ...environment, npm_execpath: fakePnpm }),
     /实际 pnpm 版本/u,

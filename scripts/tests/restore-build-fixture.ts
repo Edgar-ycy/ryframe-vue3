@@ -1,8 +1,9 @@
 import { stringify } from 'smol-toml'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import type { TestContext } from 'node:test'
+import ts from 'typescript'
 
 type FixtureOptions = {
   loader?: string | null
@@ -11,10 +12,24 @@ type FixtureOptions = {
   ignored?: readonly string[]
 }
 
+type FixtureProgram = 'restore-build-vite' | 'restore-build-pnpm' | 'restore-build-wrong-pnpm'
+
+export function fixtureProgram(name: FixtureProgram, format: 'cjs' | 'mjs') {
+  const filename = `${name}-fixture.ts`
+  const source = readFileSync(new URL(`./${filename}`, import.meta.url), 'utf8')
+  return ts.transpileModule(source, {
+    fileName: filename,
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: format === 'cjs' ? ts.ModuleKind.CommonJS : ts.ModuleKind.ESNext,
+    },
+  }).outputText
+}
+
 export function buildEnvironment(root: string) {
   const cli = path.join(root, '.local-tests/pnpm.mjs')
   mkdirSync(path.dirname(cli), { recursive: true })
-  writeFileSync(cli, "console.log('11.20.0')\n")
+  writeFileSync(cli, fixtureProgram('restore-build-pnpm', 'mjs'))
   return {
     ...process.env,
     APP_ENV: 'dev',

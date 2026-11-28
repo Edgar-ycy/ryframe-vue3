@@ -219,7 +219,8 @@ test('仅格式正确的摘要、替换的运行收据或绑定收据不能生�
   assert.throws(() => buildRestoreProof(changedRuntime), /运行产物收据/u)
 
   const changedBindings = fixture()
-  changedBindings.bindings.record.plan.scope_id = 'other'
-  changedBindings.bindingsBytes = Buffer.from(JSON.stringify(changedBindings.bindings))
-  assert.throws(() => buildRestoreProof(changedBindings), /恢复业务验收/u)
+  changedBindings.bindingsBytes = Buffer.concat([changedBindings.bindingsBytes, Buffer.from('\n')])
+  assert.throws(() => buildRestoreProof(changedBindings), {
+    message: '运行产物收据与演练、源码、构建或进程集合不一致',
+  })
 })

@@ -171,23 +171,37 @@ test('旧备份、不匹配计划与非单调时间被拒绝', () => {
       value.bindings.record.plan_hash = 'a'.repeat(64)
       value.bindingsBytes = Buffer.from(JSON.stringify(value.bindings))
     },
-    (value) => {
-      value.bindings.record.data_verified_at = '2026-01-01T00:00:00'
-      value.bindingsBytes = Buffer.from(JSON.stringify(value.bindings))
-    },
-    (value) => {
-      value.bindings.record.plan.databases.push({
-        ...value.bindings.record.plan.databases[0],
-        source_key: 'another',
-      })
-      value.bindings.record.plan_hash = sha256(
-        Buffer.from(JSON.stringify(value.bindings.record.plan)),
-      )
-      value.bindingsBytes = Buffer.from(JSON.stringify(value.bindings))
-    },
   ] satisfies ChangeFixture[]) {
     const value = fixture()
     change(value)
     assert.throws(() => buildRestoreProof(value))
+  }
+})
+
+test('数据验证时间缺少时区时，摘要匹配的运行收据仍被拒绝', () => {
+  const value = fixture({ dataVerifiedAt: '1970-01-01T00:00:01.000' })
+  assert.throws(() => buildRestoreProof(value), {
+    message: '运行产物收据与演练、源码、构建或进程集合不一致',
+  })
+})
+
+test('恢复计划分别拒绝重复的逻辑和物理数据库目标', () => {
+  for (const kind of ['逻辑', '物理']) {
+    const value = fixture()
+    const { plan } = value.bindings.record
+    const [target] = plan.databases
+    plan.databases.push({
+      ...target,
+      source_key: 'another',
+      target_key: kind === '逻辑' ? target.target_key : 'another',
+      database: kind === '逻辑' ? `${target.database}_another` : target.database.toUpperCase(),
+    })
+    value.bindings.record.plan_hash = sha256(Buffer.from(JSON.stringify(plan)))
+    value.bindingsBytes = Buffer.from(JSON.stringify(value.bindings))
+    assert.throws(
+      () => buildRestoreProof(value),
+      { message: '恢复计划包含重复逻辑或物理数据库目标' },
+      kind,
+    )
   }
 })

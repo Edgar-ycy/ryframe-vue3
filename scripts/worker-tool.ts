@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { checkApplicationPath } from './application-config-paths.ts'
 import { readManagedJson, unchangedManagedJson } from './application-config-files.ts'
 import { parseJson } from './resource-render/json.ts'
-import { validateWorkerTool, type WorkerTool } from './real-browser-environment.mjs'
+import { validateWorkerTool, type WorkerTool } from './real-browser-environment.ts'
 import { toolProcessEnvironment } from './tool-inputs.ts'
 
 export { parseJson as parseWorkerJson }

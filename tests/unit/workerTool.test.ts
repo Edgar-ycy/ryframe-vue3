@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { bindWorkerTool } from '../../scripts/worker-tool.ts'
-import type { WorkerTool } from '../../scripts/real-browser-environment.mjs'
+import type { WorkerTool } from '../../scripts/real-browser-environment.ts'
 
 const native = vi.hoisted(() => ({ verify: vi.fn() }))
 vi.mock('node:child_process', () => ({ execFileSync: native.verify }))

@@ -1,4 +1,4 @@
-import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
+import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import { test } from './fixture'
 import { expect } from '@playwright/test'
 import { readFile, stat } from 'node:fs/promises'

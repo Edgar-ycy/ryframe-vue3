@@ -3,7 +3,7 @@ import { test } from '../browser-real/fixture'
 import { credentials, isolatedName, login } from '../browser-real/support'
 import { observeSession } from '../browser-real/session-observation'
 import { observeRequestBudget } from '../browser-real/request-budget'
-import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
+import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import {
   catalogPath,
   createCatalog,

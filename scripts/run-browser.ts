@@ -8,7 +8,7 @@ import {
   loadRealBrowserEnvironment,
   loadRealBrowserInput,
   validateRealBrowserEnvironment,
-} from './real-browser-environment.mjs'
+} from './real-browser-environment.ts'
 
 type BrowserOptions = {
   real?: boolean

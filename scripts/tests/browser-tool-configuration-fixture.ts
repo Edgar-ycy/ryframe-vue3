@@ -7,7 +7,7 @@ import type { TestContext } from 'node:test'
 import { fixture } from './application-config-fixture.ts'
 import { readBrowserControl } from '../browser-control.ts'
 import { realBrowserArtifactDirectories } from '../real-browser-artifacts.ts'
-import { loadRealBrowserEnvironment } from '../real-browser-environment.mjs'
+import { loadRealBrowserEnvironment } from '../real-browser-environment.ts'
 import { parseBrowserArguments, runBrowser } from '../run-browser.ts'
 
 export function configured(t: TestContext) {

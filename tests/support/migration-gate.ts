@@ -1,6 +1,6 @@
-import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
+import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import { toolProcessEnvironment } from '../../scripts/tool-inputs.ts'
-import type { RealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
+import type { RealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import { bindWorkerTool } from '../../scripts/worker-tool.ts'
 import { spawn } from 'node:child_process'
 import path from 'node:path'

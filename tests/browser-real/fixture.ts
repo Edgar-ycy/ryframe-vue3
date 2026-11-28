@@ -1,4 +1,4 @@
-import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
+import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import { test as base, type BrowserContext } from '@playwright/test'
 import { guardNetwork } from './network'
 import { fixedClientAddress } from '../../scripts/browser-login-budget.ts'

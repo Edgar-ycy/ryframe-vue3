@@ -17,7 +17,7 @@ vi.mock('../../scripts/worker-tool.ts', async (original) => ({
   ...(await original<object>()),
   bindWorkerTool: mocked.bind,
 }))
-vi.mock('../../scripts/real-browser-environment.mjs', async (original) => ({
+vi.mock('../../scripts/real-browser-environment.ts', async (original) => ({
   ...(await original<object>()),
   loadRealBrowserEnvironment: mocked.environment,
 }))

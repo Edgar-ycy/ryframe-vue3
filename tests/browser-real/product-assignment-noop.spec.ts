@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, type Request, type Response } from '@playwright/test'
 import type { ProductChangePreview, TenantProductContext } from '@/api/modules/productPlan'
-import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
+import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import { expectCleanDiagnostics, observeDiagnostics } from '../browser/support/diagnostics'
 import { test } from './fixture'
 import { observeRequestBudget } from './request-budget'

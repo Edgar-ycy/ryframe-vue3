@@ -3,7 +3,7 @@ import { test } from '../browser-real/session-fixture'
 import { act, credentials, isolatedName } from '../browser-real/support'
 import { setRolePermissions } from '../browser-real/session-identities'
 import { observeSession, watchCancellationToasts } from '../browser-real/session-observation'
-import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
+import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import { prepareOrderUsers } from './generated-order-identities'
 import {
   createOrder,

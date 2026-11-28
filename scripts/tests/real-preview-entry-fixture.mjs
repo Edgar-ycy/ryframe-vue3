@@ -45,7 +45,7 @@ globalThis[key] = {
 }
 const ports = new Map([
   ['@playwright/test', ['defineConfig', 'defineConfig']],
-  ['./scripts/real-browser-environment.mjs', ['loadRealBrowserEnvironment', 'environment']],
+  ['./scripts/real-browser-environment.ts', ['loadRealBrowserEnvironment', 'environment']],
   ['./scripts/restore-build.ts', ['verifyBuildReceipt', 'receipt']],
   ['./scripts/restore-scenarios.ts', ['realTestSelection', 'selection']],
 ])

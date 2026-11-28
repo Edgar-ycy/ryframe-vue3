@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import test from 'node:test'
-import { validateRealBrowserEnvironment } from '../real-browser-environment.mjs'
+import { validateRealBrowserEnvironment } from '../real-browser-environment.ts'
 
 function validEnvironment() {
   return {

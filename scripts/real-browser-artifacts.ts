@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { checkApplicationPath } from './application-config-paths.ts'
 import { readBrowserControl } from './browser-control.ts'
-import type { RealBrowserEnvironment } from './real-browser-environment.mjs'
+import type { RealBrowserEnvironment } from './real-browser-environment.ts'
 
 type ArtifactEnvironment = Pick<RealBrowserEnvironment, 'fixture' | 'serverMode' | 'runId'>
 

@@ -5,7 +5,7 @@ import { createOrdinaryUser, createWriterRole, openIdentityPage } from './sessio
 import { submitPasswordLogin } from './password-lifecycle-support'
 import { observeSession } from './session-observation'
 import { expectCleanDiagnostics, observeDiagnostics } from '../browser/support/diagnostics'
-import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
+import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 
 async function requestReset(admin: Page, username: string, userId: string): Promise<URL> {
   await openIdentityPage(admin, 'user')

@@ -6,7 +6,7 @@ import { credentials, login } from '../browser-real/support'
 import { observeSession } from '../browser-real/session-observation'
 import { observeRequestBudget } from '../browser-real/request-budget'
 import { openTenantDetails, verifyDataTargets } from '../browser-real/tenant-support'
-import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
+import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import { openOrders } from './generated-order-page'
 import {
   activateOwner,

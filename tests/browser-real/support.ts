@@ -1,5 +1,5 @@
-import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
-import { realBrowserCredentials } from '../../scripts/real-browser-environment.mjs'
+import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
+import { realBrowserCredentials } from '../../scripts/real-browser-environment.ts'
 import { selectLoginTenant } from './login-tenant'
 import { expect, type Page, type Response } from '@playwright/test'
 import { expectNoSeriousAccessibilityViolations } from '../browser/support/accessibility'

@@ -1,4 +1,4 @@
-import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
+import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import { connect } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { expect, type Page, type Request, type TestInfo } from '@playwright/test'

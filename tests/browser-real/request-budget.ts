@@ -1,4 +1,4 @@
-import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
+import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import type { Page } from '@playwright/test'
 import { createRequestBudget } from '../../scripts/browser-request-budget.ts'
 

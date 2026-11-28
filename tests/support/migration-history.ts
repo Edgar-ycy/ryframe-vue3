@@ -1,6 +1,6 @@
 import { toolProcessEnvironment } from '../../scripts/tool-inputs.ts'
-import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
-import type { RealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
+import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
+import type { RealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import { bindWorkerTool } from '../../scripts/worker-tool.ts'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'

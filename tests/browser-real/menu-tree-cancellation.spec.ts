@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, type Response } from '@playwright/test'
 import type { MenuTreeNode } from '@/api/modules/menu'
 import type { PermissionTreeNode } from '@/api/modules/permission'
-import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
+import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import { expectCleanDiagnostics } from '../browser/support/diagnostics'
 import { test } from './fixture'
 import {

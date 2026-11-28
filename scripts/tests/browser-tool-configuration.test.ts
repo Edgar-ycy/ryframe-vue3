@@ -17,7 +17,7 @@ import {
   loadRealBrowserEnvironment,
   realBrowserCredentials,
   restorePassword,
-} from '../real-browser-environment.mjs'
+} from '../real-browser-environment.ts'
 
 test('业务凭据由受管代理读取且公开绑定和控制文件均不包含密码', (t) => {
   const { root, input } = configured(t)

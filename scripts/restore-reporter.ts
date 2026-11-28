@@ -20,7 +20,7 @@ import {
   verifyRuntime,
 } from './restore-verification.ts'
 import { bindWorkerTool } from './worker-tool.ts'
-import type { RealBrowserEnvironment } from './real-browser-environment.mjs'
+import type { RealBrowserEnvironment } from './real-browser-environment.ts'
 import type { realTestSelection, RestoreEvidenceDescriptor } from './restore-scenarios.ts'
 import { proofPaths, publishProof } from './restore-reporter-publication.ts'
 

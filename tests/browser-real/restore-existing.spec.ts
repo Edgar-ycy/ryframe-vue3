@@ -1,7 +1,7 @@
 import {
   loadRealBrowserEnvironment,
   restorePassword,
-} from '../../scripts/real-browser-environment.mjs'
+} from '../../scripts/real-browser-environment.ts'
 import { expect } from '@playwright/test'
 import { test } from './fixture'
 import { act, credentials, login } from './support'

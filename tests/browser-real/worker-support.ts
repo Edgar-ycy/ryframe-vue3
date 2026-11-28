@@ -1,5 +1,5 @@
 import { toolProcessEnvironment } from '../../scripts/tool-inputs.ts'
-import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.mjs'
+import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import { bindWorkerTool, parseWorkerJson } from '../../scripts/worker-tool.ts'

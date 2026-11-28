@@ -1,7 +1,7 @@
 import {
   loadRealBrowserEnvironment,
   type RealBrowserEnvironment,
-} from './real-browser-environment.mjs'
+} from './real-browser-environment.ts'
 import { setTimeout } from 'node:timers/promises'
 import {
   completeLogin,

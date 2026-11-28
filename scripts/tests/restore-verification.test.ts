@@ -1,131 +1,22 @@
 import assert from 'node:assert/strict'
+import type { ExecFileSyncOptionsWithStringEncoding } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { sha256 } from '../build-source-inventory.ts'
-import { restoreRuntimeBinding } from '../restore-runtime-receipt.ts'
 import { evidenceFile, verifiedCheckout, verifyRuntime } from '../restore-verification.ts'
-import {
-  b0BuildSources,
-  jsonBytes,
-  legacyB0FrontendBuild,
-  restoreRuntimeFixture,
-} from './build-receipt-fixture.ts'
+import { b0BuildSources, jsonBytes, legacyB0FrontendBuild } from './build-receipt-fixture.ts'
+import { fixture, verificationOutput } from './restore-verification-fixture.ts'
 
-function fixture(t, options = {}) {
-  const local = path.resolve('.local-tests/node-unit')
-  mkdirSync(local, { recursive: true })
-  const root = mkdtempSync(path.join(local, 'restore verification-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  const value = restoreRuntimeFixture({ directory: root, ...options })
-  const coordinator = path.join(root, 'coordinator')
-  for (const directory of [
-    coordinator,
-    value.paths.backendProductRoot,
-    value.paths.backendExecutionRoot,
-    value.paths.frontendRoot,
-  ])
-    mkdirSync(directory, { recursive: true })
-  mkdirSync(path.join(coordinator, 'scripts'))
-  const receipt = path.join(root, 'runtime.json')
-  const targetPlanPath = path.join(root, 'target-plan.json')
-  writeFileSync(value.paths.bindings, value.bindingsBytes)
-  writeFileSync(receipt, value.runtimeBytes)
-  writeFileSync(targetPlanPath, value.targetPlanBytes)
-  const expected = restoreRuntimeBinding({
-    record: value.binding.record,
-    manifest: value.binding.manifest,
-    targetPlanBytes: value.targetPlanBytes,
-    frontendEndpoint: value.runtime.endpoints.frontend,
-  })
-  const toolChecks = []
-  return {
-    ...value,
-    coordinator,
-    expected,
-    input: {
-      receipt,
-      bindings: value.paths.bindings,
-      targetPlan: targetPlanPath,
-      backend: coordinator,
-      frontend: value.paths.frontendRoot,
-      baseURL: value.runtime.endpoints.frontend,
-      tool: {
-        executable: path.join(coordinator, 'registered-xtask'),
-        verifyUnchanged: () => toolChecks.push('verify'),
-      },
-    },
-    receipt,
-    root,
-    targetPlanPath,
-    toolChecks,
-  }
-}
-
-function verificationOutput(value) {
-  const runtimeDigest = sha256(evidenceFile(value.receipt, '收据').bytes)
-  const bindingDigest = sha256(evidenceFile(value.paths.bindings, '绑定').bytes)
-  const process = (role) => {
-    const identity = value.runtime.processes[role].identity
-    const artifact = value.runtime.backend.artifacts[role]
-    return {
-      identity,
-      process_receipt: {
-        path: value.runtime.processes[role].receipt_path,
-        sha256: value.runtime.processes[role].receipt_sha256,
-      },
-      executable: {
-        path: identity.executable,
-        bytes: artifact?.bytes ?? 10,
-        sha256: artifact?.sha256 ?? '9'.repeat(64),
-      },
-    }
-  }
-  return {
-    format_version: 1,
-    kind: 'restore-runtime-verification',
-    status: 'verified',
-    runtime_receipt_sha256: runtimeDigest,
-    bindings: { path: value.paths.bindings, sha256: bindingDigest },
-    build_receipts: {
-      backend: {
-        path: value.runtime.paths.backend_build,
-        sha256: value.runtime.digests.backend_build,
-      },
-      frontend: {
-        path: value.runtime.paths.frontend_build,
-        sha256: value.runtime.digests.frontend_build,
-      },
-      launch: {
-        path: value.runtime.paths.launch,
-        sha256: value.runtime.digests.launch,
-      },
-    },
-    restore: value.runtime.restore,
-    source: value.runtime.source,
-    endpoints: value.runtime.endpoints,
-    processes: {
-      api: process('api'),
-      worker: process('worker'),
-      frontend: process('frontend'),
-    },
-    api_readiness: {
-      status: 'ready',
-      mysql: 'up',
-      redis: 'up',
-      object_storage: 'not_required',
-    },
-    frontend: {
-      build_receipt_sha256: value.runtime.digests.frontend_build,
-      files: value.frontendFiles,
-    },
-  }
-}
+type VerificationFixture = ReturnType<typeof fixture>
+type VerificationOutput = ReturnType<typeof verificationOutput>
 
 test('候选核验使用 v2 权威、v3 收据和明确的三类源码路径', (t) => {
   const value = fixture(t)
   const expectedDigest = sha256(evidenceFile(value.receipt, '收据').bytes)
-  let command
+  let command:
+    | { executable: string; argv: string[]; options: ExecFileSyncOptionsWithStringEncoding }
+    | undefined
   const inherited = {
     PATH: 'fixed-path',
     RYFRAME_DEVEX_TARGET_ROOT: path.join(value.root, '错误 target'),
@@ -152,6 +43,7 @@ test('候选核验使用 v2 权威、v3 收据和明确的三类源码路径', (
     inherited,
   )
   assert.equal(digest, expectedDigest)
+  assert.ok(command)
   assert.equal(command.executable, value.input.tool.executable)
   assert.deepEqual(value.toolChecks, ['verify', 'execute', 'verify'])
   assert.deepEqual(command.argv, [
@@ -173,7 +65,7 @@ test('候选核验使用 v2 权威、v3 收据和明确的三类源码路径', (
   assert.equal(command.options.encoding, 'utf8')
   assert.equal(command.options.timeout, 60_000)
   assert.equal(command.options.maxBuffer, 16 * 1024 * 1024)
-  assert.deepEqual(JSON.parse(command.options.input), value.expected.authority)
+  assert.deepEqual(JSON.parse(command.options.input as string), value.expected.authority)
   assert.deepEqual(command.options.env, {
     PATH: 'fixed-path',
     pythonioencoding: 'ascii:strict',
@@ -187,12 +79,14 @@ test('B0 适配核验保持备份、产品、执行和前端四类身份互不�
     ...b0BuildSources,
     frontendBuildReceipt: legacyB0FrontendBuild,
   })
-  let command
+  let command:
+    { argv: string[]; authority: VerificationFixture['expected']['authority'] } | undefined
   const digest = verifyRuntime(value.input, (_executable, argv, options) => {
-    command = { argv, authority: JSON.parse(options.input) }
+    command = { argv, authority: JSON.parse(options.input as string) }
     return JSON.stringify(verificationOutput(value))
   })
   assert.equal(digest, sha256(value.runtimeBytes))
+  assert.ok(command)
   assert.deepEqual(
     {
       backup: command.authority.backup_source_sha,
@@ -213,10 +107,11 @@ test('B0 适配核验保持备份、产品、执行和前端四类身份互不�
     '--product-backend',
     value.paths.backendProductRoot,
   ])
-  for (const [mutate, message] of [
+  const mutations: [mutate: (output: VerificationOutput) => void, message: RegExp][] = [
     [(output) => (output.runtime_receipt_sha256 = '0'.repeat(64)), /外部核验器/u],
     [(output) => (output.build_receipts.frontend.sha256 = '0'.repeat(64)), /构建收据/u],
-  ]) {
+  ]
+  for (const [mutate, message] of mutations) {
     assert.throws(
       () =>
         verifyRuntime(value.input, () => {
@@ -230,7 +125,7 @@ test('B0 适配核验保持备份、产品、执行和前端四类身份互不�
 })
 
 test('非法运行收据和伪造目标计划在启动 Rust 核验器前失败', (t) => {
-  for (const mutate of [
+  const mutations: ((value: VerificationFixture) => void)[] = [
     (value) => {
       value.runtime.restore.scope_id = 'scope-'
       writeFileSync(value.receipt, jsonBytes(value.runtime))
@@ -243,7 +138,8 @@ test('非法运行收据和伪造目标计划在启动 Rust 核验器前失败',
       value.targetPlan.product_plan.frontend_sha = '9'.repeat(40)
       writeFileSync(value.targetPlanPath, jsonBytes(value.targetPlan))
     },
-  ]) {
+  ]
+  for (const mutate of mutations) {
     const value = fixture(t)
     mutate(value)
     let calls = 0
@@ -258,7 +154,7 @@ test('非法运行收据和伪造目标计划在启动 Rust 核验器前失败',
 })
 
 test('缺失、多余、错误摘要或另一演练绑定的完整结果均拒绝', (t) => {
-  for (const mutate of [
+  const mutations: ((output: VerificationOutput) => void)[] = [
     (output) => Reflect.deleteProperty(output, 'status'),
     (output) => Object.assign(output, { warning: 'ignored' }),
     (output) => Object.assign(output, { runtime_receipt_sha256: 'a'.repeat(64) }),
@@ -269,7 +165,8 @@ test('缺失、多余、错误摘要或另一演练绑定的完整结果均拒�
     (output) => Object.assign(output.processes.frontend.executable, { sha256: 'invalid' }),
     (output) => Object.assign(output.api_readiness, { mysql: 'down' }),
     (output) => Object.assign(output.frontend.files[0], { sha256: '9'.repeat(64) }),
-  ]) {
+  ]
+  for (const mutate of mutations) {
     const value = fixture(t)
     const output = verificationOutput(value)
     mutate(output)
@@ -278,7 +175,7 @@ test('缺失、多余、错误摘要或另一演练绑定的完整结果均拒�
 })
 
 test('运行收据的 bindings 和三类源码路径必须对应本次目标计划', (t) => {
-  for (const mutate of [
+  const mutations: ((value: VerificationFixture) => void)[] = [
     (value) => {
       value.runtime.paths.bindings = path.join(value.root, 'other-bindings.json')
     },
@@ -288,7 +185,8 @@ test('运行收据的 bindings 和三类源码路径必须对应本次目标计�
     (value) => {
       value.runtime.paths.frontend_root = value.root
     },
-  ]) {
+  ]
+  for (const mutate of mutations) {
     const value = fixture(t, {
       ...b0BuildSources,
       frontendBuildReceipt: legacyB0FrontendBuild,
@@ -300,7 +198,7 @@ test('运行收据的 bindings 和三类源码路径必须对应本次目标计�
 })
 
 test('核验期间替换任一输入证据会失败关闭', (t) => {
-  for (const target of ['receipt', 'bindings', 'targetPlan']) {
+  for (const target of ['receipt', 'bindings', 'targetPlan'] as const) {
     const value = fixture(t)
     const output = verificationOutput(value)
     assert.throws(
@@ -337,7 +235,7 @@ test('runner 源码只接受显式 SHA 的干净仓库根', (t) => {
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const head = 'a'.repeat(40)
   let dirty = ''
-  const execute = (_executable, argv) => {
+  const execute = (_executable: string, argv: string[]) => {
     const operation = argv.slice(2).join(' ')
     if (operation === 'rev-parse --show-toplevel') return root
     if (operation === 'rev-parse HEAD') return head

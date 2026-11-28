@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import test, { type TestContext } from 'node:test'
+import test from 'node:test'
 import { runBuild } from '../build.ts'
 import { buildSourceSnapshot } from '../build-source.ts'
 import { prepareBuildIdentity } from '../build-identity.ts'
@@ -14,13 +14,7 @@ import {
   writeBuildReceipt,
 } from '../restore-build.ts'
 
-const {
-  fixture,
-  buildEnvironment,
-}: {
-  fixture(t: TestContext, options?: { ignored: string[] }): string
-  buildEnvironment(root: string): NodeJS.ProcessEnv
-} = await import(new URL('./restore-build-fixture.mjs', import.meta.url).href)
+import { fixture, buildEnvironment } from './restore-build-fixture.ts'
 
 test('v3 收据拒绝旧 v2、未知字段和配置、工具、身份的漂移', (t) => {
   const root = fixture(t)

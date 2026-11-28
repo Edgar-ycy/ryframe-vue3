@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
-import { fixture, buildEnvironment } from './restore-build-fixture.mjs'
+import { fixture, buildEnvironment } from './restore-build-fixture.ts'
 import { buildExternalReceipt, receiptPath } from '../restore-build.ts'
 
 // 独立目标入口用于检查派生进程路径；真实 Vite 打包由 application-vite-isolation 场景覆盖。
@@ -38,8 +38,8 @@ test('外部构建确实派生目标工作树的 Vite 入口，并向它传递�
       vite: '7.1.7',
     }),
   })
-  const dispatched = JSON.parse(
-    fs.readFileSync(path.join(root, '.local-tests/target-dispatch.json')),
+  const dispatched: unknown = JSON.parse(
+    fs.readFileSync(path.join(root, '.local-tests/target-dispatch.json'), 'utf8'),
   )
   assert.deepEqual(dispatched, { entry, cwd: root, environment: 'test' })
   assert.equal(receipt.build.identity.frontend_commit, head)
@@ -69,7 +69,7 @@ test('外部构建只接受目标 Git 来源中唯一的普通公开配置入口
       vite: '7.1.7',
     }),
   }
-  const reject = (message) => {
+  const reject = (message: RegExp) => {
     assert.throws(() => buildExternalReceipt(root, head, options), message)
     assert.deepEqual(fs.readFileSync(source), sourceBefore)
     assert.deepEqual(fs.readdirSync(path.dirname(source)), ['source.json'])

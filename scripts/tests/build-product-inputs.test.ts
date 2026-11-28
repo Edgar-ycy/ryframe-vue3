@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import test, { type TestContext } from 'node:test'
+import test from 'node:test'
 import { captureSourceInventory } from '../build-source-inventory.ts'
 import { sourceDomains } from '../build-source-domains.ts'
 
-const { fixture }: { fixture(t: TestContext): string } = await import(
-  new URL('./restore-build-fixture.mjs', import.meta.url).href
-)
+import { fixture } from './restore-build-fixture.ts'
 
 test('Vite 配置与身份的完整本地模块依赖同时绑定产品和工具摘要', (t) => {
   const root = fixture(t)

@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { buildEnvironment, fixture } from './restore-build-fixture.mjs'
+import { buildEnvironment, fixture } from './restore-build-fixture.ts'
 import { buildSourceSnapshot } from '../build-source.ts'
 import { captureSourceInventory } from '../build-source-inventory.ts'
 import { sourceDomains } from '../build-source-domains.ts'
@@ -16,6 +16,19 @@ import {
   verifyBuildReceipt,
   writeBuildReceipt,
 } from '../restore-build.ts'
+
+type PreviewDirectories = Record<'report' | 'results', boolean>
+type PreviewObservation = {
+  trace: { port: string; args: unknown[]; directories: PreviewDirectories }[]
+  config?: {
+    use: { baseURL: string }
+    outputDir: string
+    webServer?: { command: string; url: string; reuseExistingServer: boolean }
+    reporter: [name: string, options?: { outputFolder: string }][]
+  }
+  directories: PreviewDirectories
+  error?: string
+}
 
 test('生产构建收据绑定三域、工具链和完整 dist，非干净候选不能伪装', (t) => {
   const root = fixture(t)
@@ -31,7 +44,7 @@ test('生产构建收据绑定三域、工具链和完整 dist，非干净候选
   assert.equal(receipt.format_version, 3)
   assert.equal(receipt.sources.full.source.snapshot.clean, false)
   assert.deepEqual(receipt.files, productionFiles(path.join(root, 'dist')))
-  assert.deepEqual(JSON.parse(readFileSync(path.join(root, 'dist', receiptPath))), receipt)
+  assert.deepEqual(JSON.parse(readFileSync(path.join(root, 'dist', receiptPath), 'utf8')), receipt)
   assert.deepEqual(verifyBuildReceipt(root, environment), receipt)
   assert.throws(() => writeBuildReceipt(root, candidate, environment), /EEXIST/u)
 })
@@ -74,8 +87,10 @@ test('公开配置文件、构建参数和工具链变化都不能复用收据',
   writeFileSync(selected, original)
   const receipt = writeBuildReceipt(root, before, environment)
   const receiptFile = path.join(root, 'dist', receiptPath)
-  const changed = structuredClone(receipt)
-  changed.build.command.push('--debug')
+  const changed = {
+    ...receipt,
+    build: { ...receipt.build, command: [...receipt.build.command, '--debug'] },
+  }
   writeFileSync(receiptFile, JSON.stringify(changed))
   assert.throws(() => verifyBuildReceipt(root, environment), /收据无效/u)
   writeFileSync(receiptFile, JSON.stringify(receipt))
@@ -83,7 +98,7 @@ test('公开配置文件、构建参数和工具链变化都不能复用收据',
     () => verifyBuildReceipt(root, { ...environment, npm_config_user_agent: 'pnpm/10.0.0 node/?' }),
     /Corepack pnpm/u,
   )
-  const withoutObservedPnpm = { ...environment }
+  const withoutObservedPnpm: NodeJS.ProcessEnv = { ...environment }
   delete withoutObservedPnpm.npm_config_user_agent
   assert.throws(() => verifyBuildReceipt(root, withoutObservedPnpm), /Corepack pnpm/u)
   const fakePnpm = path.join(root, '.local-tests/fake-pnpm.mjs')
@@ -208,7 +223,7 @@ test('实际配置在创建报告目录前拒绝非法环境与本地 preview �
     t.after(() => rmSync(root, { recursive: true, force: true }))
     const before = readdirSync(root, { recursive: true })
     assert.deepEqual(before, [])
-    const observed = JSON.parse(
+    const observed: PreviewObservation = JSON.parse(
       execFileSync(process.execPath, [helper, configFile, root], {
         cwd: root,
         input: JSON.stringify(scenario),
@@ -235,24 +250,26 @@ test('实际配置在创建报告目录前拒绝非法环境与本地 preview �
         'defineConfig',
       ])
       const config = observed.config
+      assert.ok(config)
       const baseURL = scenario.baseURL ?? 'http://127.0.0.1:5199'
       assert.equal(config.use.baseURL, baseURL)
       assert.equal(
         config.outputDir,
         `.local-tests/playwright-real/results/core/${scenario.serverMode}/entry-fixture`,
       )
-      assert.deepEqual(observed.trace.find((entry) => entry.port === 'selection').args, [
+      assert.deepEqual(observed.trace.find((entry) => entry.port === 'selection')?.args, [
         null,
         'core',
         baseURL,
         null,
       ])
       if (localPreview)
-        assert.deepEqual(observed.trace.find((entry) => entry.port === 'receipt').args, [
+        assert.deepEqual(observed.trace.find((entry) => entry.port === 'receipt')?.args, [
           path.dirname(configFile) + path.sep,
         ])
       if (scenario.baseURL) assert.equal(config.webServer, undefined)
       else {
+        assert.ok(config.webServer)
         assert.equal(
           config.webServer.command,
           `node scripts/run-real-browser-server.ts ${scenario.serverMode} 5199`,
@@ -260,7 +277,7 @@ test('实际配置在创建报告目录前拒绝非法环境与本地 preview �
         assert.equal(config.webServer.url, `${baseURL}/login`)
         assert.equal(config.webServer.reuseExistingServer, false)
       }
-      const report = config.reporter.find(([name]) => name === 'html')[1].outputFolder
+      const report = config.reporter.find(([name]) => name === 'html')?.[1]?.outputFolder
       assert.equal(report, config.outputDir.replace('/results/', '/report/'))
       const expected = new Set()
       for (const directory of [report, config.outputDir]) {

@@ -2,8 +2,16 @@ import { stringify } from 'smol-toml'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import path from 'node:path'
+import type { TestContext } from 'node:test'
 
-export function buildEnvironment(root) {
+type FixtureOptions = {
+  loader?: string | null
+  toolConfig?: string
+  identity?: string
+  ignored?: readonly string[]
+}
+
+export function buildEnvironment(root: string) {
   const cli = path.join(root, '.local-tests/pnpm.mjs')
   mkdirSync(path.dirname(cli), { recursive: true })
   writeFileSync(cli, "console.log('11.20.0')\n")
@@ -16,19 +24,20 @@ export function buildEnvironment(root) {
 }
 
 export function fixture(
-  t,
+  t: TestContext,
   {
     loader = 'application-config.ts',
     toolConfig = 'frontend-tool-config.ts',
     identity = 'build-identity.ts',
     ignored = [],
-  } = {},
+  }: FixtureOptions = {},
 ) {
   const local = path.resolve('.local-tests/node-unit')
   mkdirSync(local, { recursive: true })
   const root = mkdtempSync(path.join(local, 'restore-build-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  const git = (...args) => execFileSync('git', ['-C', root, ...args], { windowsHide: true })
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', root, ...args], { windowsHide: true })
   git('init', '--quiet')
   git('config', 'core.autocrlf', 'false')
   writeFileSync(

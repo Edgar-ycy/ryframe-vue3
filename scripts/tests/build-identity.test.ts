@@ -2,18 +2,12 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import test, { type TestContext } from 'node:test'
+import test from 'node:test'
 import { identitySourcePath, prepareBuildIdentity, readBuildIdentity } from '../build-identity.ts'
 import { runBuild } from '../build.ts'
 import { loadFrontendConfiguration } from '../frontend-tool-config.ts'
 
-const {
-  fixture,
-  buildEnvironment,
-}: {
-  fixture(t: TestContext): string
-  buildEnvironment(root: string): NodeJS.ProcessEnv
-} = await import(new URL('./restore-build-fixture.mjs', import.meta.url).href)
+import { fixture, buildEnvironment } from './restore-build-fixture.ts'
 
 test('身份缺省 development，普通构建原子写受管文件并清除先前正式值', (t) => {
   const root = fixture(t)

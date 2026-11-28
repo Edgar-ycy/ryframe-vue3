@@ -6,7 +6,7 @@ const { serverMode, channel, attempt: artifactAttempt } = loadSmokeBrowserConfig
 const port = 4173
 const serverCommand =
   serverMode === 'preview'
-    ? 'node scripts/run-browser-preview-harness-server.mjs ' + port
+    ? 'node scripts/run-browser-preview-harness-server.ts ' + port
     : 'node node_modules/vite/bin/vite.js --host 127.0.0.1 --port ' + port + ' --strictPort'
 const reportDirectory = `.local-tests/playwright/report/${serverMode}/${artifactAttempt}`
 const resultsDirectory = `.local-tests/playwright/results/${serverMode}/${artifactAttempt}`

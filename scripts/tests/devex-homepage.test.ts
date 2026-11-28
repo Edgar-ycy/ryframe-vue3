@@ -4,18 +4,25 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import { observeHomepageStaticCache } from '../devex-homepage-browser.ts'
 import {
-  observeHomepageStaticCache,
-  runHomepage,
   validateHomepageInput,
-} from '../devex-homepage.mjs'
-import { fixture, identity, root, runCli, serverFixture } from './devex-homepage-fixture.mjs'
+  type HomepageIdentity,
+  type HomepageInput,
+} from '../devex-homepage-input.ts'
+import { runHomepage } from '../devex-homepage.ts'
+import { fixture, identity, root, runCli, serverFixture } from './devex-homepage-fixture.ts'
+
+type MutatedInput = Omit<HomepageInput, 'identities'> & {
+  extra?: string
+  identities: (HomepageIdentity & { password_env?: string })[]
+}
 
 test('精确校验输入、身份独立性、收据与 runner 指纹，前后像均拒绝漂移', (t) => {
   const input = fixture(t)
   const verify = validateHomepageInput(input)
   verify()
-  for (const mutate of [
+  const mutations: ((value: MutatedInput) => void)[] = [
     (value) => {
       value.extra = 'unused'
     },
@@ -46,7 +53,8 @@ test('精确校验输入、身份独立性、收据与 runner 指纹，前后像
     (value) => {
       value.artifacts = '../relative'
     },
-  ]) {
+  ]
+  for (const mutate of mutations) {
     const value = structuredClone(input)
     mutate(value)
     assert.throws(() => validateHomepageInput(value))
@@ -59,7 +67,7 @@ test('拒绝重复身份或客户地址及非普通收据路径', (t) => {
   const input = fixture(t)
   input.identities.push({ ...identity })
   const file = path.join(input.artifacts, 'identity-selection.json')
-  const receipt = JSON.parse(fs.readFileSync(file))
+  const receipt = JSON.parse(fs.readFileSync(file, 'utf8'))
   receipt.selections[0].count = 2
   receipt.selections[0].tenant_distribution.system = 2
   receipt.selections[0].slots.push({ ...receipt.selections[0].slots[0], user_slot: 'visitor-two' })
@@ -73,7 +81,7 @@ test('拒绝重复身份或客户地址及非普通收据路径', (t) => {
 test('CLI 拒绝额外入口且不回显 stdin 凭据，stdout 不混入日志', () => {
   const result = spawnSync(
     process.execPath,
-    ['scripts/devex-homepage.mjs', '--password=secret-marker'],
+    ['scripts/devex-homepage.ts', '--password=secret-marker'],
     {
       cwd: root,
       input: JSON.stringify({ password: 'private-fixture-password' }),
@@ -88,17 +96,31 @@ test('CLI 拒绝额外入口且不回显 stdin 凭据，stdout 不混入日志',
 })
 
 test('首页缓存合并 CDP 事件并按完整 URL 归因首个成功请求', () => {
-  const network = new EventEmitter()
+  let network = new EventEmitter()
   const origin = 'http://127.0.0.1:4678'
-  let phase = 'warming'
+  let phase: 'warming' | 'measuring' = 'warming'
   const summary = observeHomepageStaticCache(network, origin, () => phase)
-  const start = (requestId, url, redirectResponse) =>
+  const start = (
+    requestId: string,
+    url: string,
+    redirectResponse?: { url: string; status: number },
+  ) =>
     network.emit('Network.requestWillBeSent', {
       requestId,
       request: { method: 'GET', url },
       redirectResponse,
     })
-  const respond = (requestId, url, response = {}, finished = true) => {
+  const respond = (
+    requestId: string,
+    url: string,
+    response: {
+      status?: number
+      fromDiskCache?: boolean
+      fromPrefetchCache?: boolean
+      fromServiceWorker?: boolean
+    } = {},
+    finished = true,
+  ) => {
     network.emit('Network.responseReceived', {
       requestId,
       response: { url, status: 200, ...response },
@@ -138,7 +160,7 @@ test('首页缓存合并 CDP 事件并按完整 URL 归因首个成功请求', (
     ['encoded-slash', `${origin}/assets/theme%2Fvite.js`],
     ['encoded-backslash', `${origin}/assets/theme%5Cvite.js`],
     ['http-error', `${origin}/assets/missing.js`, 404],
-  ]) {
+  ] as const) {
     start(id, url)
     respond(id, url, { status: status ?? 200, fromDiskCache: true })
   }
@@ -154,6 +176,12 @@ test('首页缓存合并 CDP 事件并按完整 URL 归因首个成功请求', (
   respond('unfinished', unfinished, { fromDiskCache: true }, false)
 
   assert.deepEqual(summary(), { responses: 4, hits: 3, primed_hits: 1 })
+
+  network = new EventEmitter()
+  const cold = observeHomepageStaticCache(network, origin, () => 'measuring')
+  start('cold-network', primed)
+  respond('cold-network', primed)
+  assert.deepEqual(cold(), { responses: 1, hits: 0, primed_hits: 0 })
 })
 
 test(
@@ -162,7 +190,7 @@ test(
   async (t) => {
     const server = await serverFixture(t)
     const input = { ...fixture(t, server.url), timeout_ms: 10_000 }
-    for (const cache of ['cold', 'warm']) {
+    for (const cache of ['cold', 'warm'] as const) {
       server.seen.static = 0
       const result =
         cache === 'warm'
@@ -250,7 +278,7 @@ test('测量期间刷新为同名异租户会话时拒绝发布成功', { timeou
 test('超时保留预热和测量阶段，不误计登录失败', { timeout: 60_000 }, async (t) => {
   const server = await serverFixture(t, { hangIndex: 1 })
   const input = fixture(t, server.url)
-  for (const cache of ['cold', 'warm']) {
+  for (const cache of ['cold', 'warm'] as const) {
     server.seen.index = 0
     const [row] = (await runHomepage({ ...input, cache })).cycles
     assert.equal(row.succeeded, false)

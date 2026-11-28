@@ -4,7 +4,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
+import type { AddressInfo } from 'node:net'
+import type { TestContext } from 'node:test'
 import { captureSourceInventory } from '../build-source-inventory.ts'
+import type { HomepageInput } from '../devex-homepage-input.ts'
+import type { runHomepage } from '../devex-homepage.ts'
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const identity = {
@@ -15,7 +19,7 @@ export const identity = {
 }
 const asset = '/assets/vite-cache.js'
 
-export function fixture(t, frontendUrl = 'http://127.0.0.1:4678') {
+export function fixture(t: TestContext, frontendUrl = 'http://127.0.0.1:4678'): HomepageInput {
   const parent = path.join(root, '.local-tests')
   fs.mkdirSync(parent, { recursive: true })
   const artifacts = fs.mkdtempSync(path.join(parent, 'homepage-unit-'))
@@ -51,8 +55,22 @@ export function fixture(t, frontendUrl = 'http://127.0.0.1:4678') {
   }
 }
 
-export async function serverFixture(t, options = {}) {
-  const seen = { static: 0, login: 0, index: 0, addresses: new Set() }
+interface ServerOptions {
+  wrongIdentity?: boolean
+  hangIndex?: number
+  disableStaticCache?: boolean
+  pageError?: boolean
+  refreshWrong?: boolean
+  outside?: string
+}
+
+export async function serverFixture(t: TestContext, options: ServerOptions = {}) {
+  const seen = {
+    static: 0,
+    login: 0,
+    index: 0,
+    addresses: new Set<string | string[] | undefined>(),
+  }
   const session = {
     user: {
       tenant_id: 'system',
@@ -108,19 +126,21 @@ export async function serverFixture(t, options = {}) {
       </body></html>`)
     }
   })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   t.after(
     () =>
-      new Promise((resolve) => {
+      new Promise<void>((resolve) => {
         server.closeAllConnections()
-        server.close(resolve)
+        server.close(() => resolve())
       }),
   )
-  return { url: `http://127.0.0.1:${server.address().port}`, seen }
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen }
 }
 
-export async function runCli(input) {
-  const child = spawn(process.execPath, ['scripts/devex-homepage.mjs'], {
+export async function runCli(
+  input: HomepageInput,
+): Promise<Awaited<ReturnType<typeof runHomepage>>> {
+  const child = spawn(process.execPath, ['scripts/devex-homepage.ts'], {
     cwd: root,
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
@@ -133,7 +153,7 @@ export async function runCli(input) {
   child.stderr.setEncoding('utf8').on('data', (chunk) => {
     stderr += chunk
   })
-  const closed = new Promise((resolve, reject) => {
+  const closed = new Promise<void>((resolve, reject) => {
     child.on('error', reject)
     child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(stderr))))
   })

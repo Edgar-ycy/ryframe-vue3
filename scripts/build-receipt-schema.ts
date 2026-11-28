@@ -7,7 +7,7 @@ import {
   type InventoryFile,
   type SourceInventory,
 } from './build-source-inventory.ts'
-import { validateBuildContext as validateFrontendBuildContext } from './build-context-schema.mjs'
+import { validateBuildContext as validateFrontendBuildContext } from './build-context-schema.ts'
 
 const backendRoles = ['api', 'worker'] as const
 type BackendRole = (typeof backendRoles)[number]

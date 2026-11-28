@@ -6,7 +6,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { buildEnvironment, fixture } from './restore-build-fixture.mjs'
-import { buildSourceSnapshot } from '../build-source.mjs'
+import { buildSourceSnapshot } from '../build-source.ts'
 import { captureSourceInventory } from '../build-source-inventory.ts'
 import { sourceDomains } from '../build-source-domains.ts'
 import {

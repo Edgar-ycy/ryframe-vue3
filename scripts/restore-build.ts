@@ -8,14 +8,14 @@ import { parseJson } from './resource-render/json.ts'
 import { pathToFileURL } from 'node:url'
 import { readBuildIdentity, prepareBuildIdentity } from './build-identity.ts'
 import { loadFrontendConfiguration, requireSameOrigin } from './frontend-tool-config.ts'
+import { validateBuildContext } from './build-context-schema.ts'
 import {
   buildSourceSnapshot,
   observedExternalToolchain,
   observedToolchain,
-  validateBuildContext,
   type BuildSourceSnapshot,
   type ToolchainObserver,
-} from './build-source.mjs'
+} from './build-source.ts'
 import {
   captureSourceInventory,
   compareSourcePaths,

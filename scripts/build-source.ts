@@ -8,29 +8,39 @@ import { readBuildIdentity } from './build-identity.ts'
 import { captureSourceInventory } from './build-source-inventory.ts'
 import { sourceDomains } from './build-source-domains.ts'
 import { bundledCorepackPath } from './tool-inputs.ts'
+import type { BuildContext, BuildToolchain } from './build-context-schema.ts'
 
-export { validateBuildContext } from './build-context-schema.mjs'
+export type ToolchainObserver = (root: string, environment: NodeJS.ProcessEnv) => BuildToolchain
+export type BuildSourceSnapshot = {
+  sources: ReturnType<typeof sourceDomains>
+  build: BuildContext
+}
 
-function packageVersion(root, name) {
-  const manifest = JSON.parse(
+function packageVersion(root: string, name: string): string {
+  const manifest: { version?: unknown } = JSON.parse(
     readFileSync(path.join(root, 'node_modules', name, 'package.json'), 'utf8'),
   )
   if (typeof manifest.version !== 'string' || !manifest.version) throw new Error(`${name} 版本无效`)
   return manifest.version
 }
 
-function pinnedPnpm(root) {
-  const manifest = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
+function pinnedPnpm(root: string): string | undefined {
+  const manifest: { packageManager?: string } = JSON.parse(
+    readFileSync(path.join(root, 'package.json'), 'utf8'),
+  )
   return /^pnpm@([^+]+)(?:\+.*)?$/u.exec(manifest.packageManager ?? '')?.[1]
 }
 
-export function packageManagerInvocation(cli) {
+export function packageManagerInvocation(cli: string) {
   return /\.(?:c?js|mjs)$/u.test(cli)
     ? { executable: process.execPath, arguments: [cli, '--version'] }
     : { executable: cli, arguments: ['--version'] }
 }
 
-export function observedToolchain(root, environment = process.env) {
+export function observedToolchain(
+  root: string,
+  environment: NodeJS.ProcessEnv = process.env,
+): BuildToolchain {
   const pinned = pinnedPnpm(root)
   const announced = /(?:^|\s)pnpm\/([^\s]+)/u.exec(environment.npm_config_user_agent ?? '')?.[1]
   const configuredCli = environment.npm_execpath?.trim()
@@ -66,7 +76,7 @@ export function observedToolchain(root, environment = process.env) {
 }
 
 /** 外部历史工作树不运行 package script；直接核验当前 Node 附带的 Corepack 与目标锁定版本。 */
-export function observedExternalToolchain(root) {
+export function observedExternalToolchain(root: string): BuildToolchain {
   const pinned = pinnedPnpm(root)
   const corepack = bundledCorepackPath()
   if (!pinned || !lstatSync(corepack).isFile() || lstatSync(corepack).isSymbolicLink()) {
@@ -87,11 +97,11 @@ export function observedExternalToolchain(root) {
 }
 
 export function buildContext(
-  root,
-  environment = process.env,
-  observeToolchain = observedToolchain,
+  root: string,
+  environment: NodeJS.ProcessEnv = process.env,
+  observeToolchain: ToolchainObserver = observedToolchain,
   selectedEnvironment = environment.APP_ENV ?? 'dev',
-) {
+): BuildContext {
   const toolchain = observeToolchain(root, environment)
   const { configuration } = loadFrontendConfiguration(root, selectedEnvironment)
   return {
@@ -105,11 +115,11 @@ export function buildContext(
 }
 
 export function buildSourceSnapshot(
-  root,
-  environment = process.env,
-  observeToolchain = observedToolchain,
+  root: string,
+  environment: NodeJS.ProcessEnv = process.env,
+  observeToolchain: ToolchainObserver = observedToolchain,
   selectedEnvironment = environment.APP_ENV ?? 'dev',
-) {
+): BuildSourceSnapshot {
   const sources = sourceDomains(captureSourceInventory(root))
   const build = buildContext(root, environment, observeToolchain, selectedEnvironment)
   if (!isDeepStrictEqual(sources, sourceDomains(captureSourceInventory(root)))) {

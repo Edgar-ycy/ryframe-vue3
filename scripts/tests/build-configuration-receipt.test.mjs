@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 import { runBuild } from '../build.mjs'
 import { fixture, buildEnvironment } from './restore-build-fixture.mjs'
-import { buildSourceSnapshot } from '../build-source.mjs'
+import { buildSourceSnapshot } from '../build-source.ts'
 import { prepareBuildIdentity } from '../build-identity.ts'
 import {
   buildExternalReceipt,

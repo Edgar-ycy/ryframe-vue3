@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { spawnSync, type SpawnSyncOptionsWithStringEncoding } from 'node:child_process'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { readConsumerContext } from '../consumer-context.ts'
@@ -7,14 +7,27 @@ import { toolProcessEnvironment } from '../tool-inputs.ts'
 
 const limit = 16 * 1024 * 1024
 
+interface NativeCommandResult {
+  status: number | null
+  signal?: NodeJS.Signals | null
+  stdout: string
+  stderr: string
+  error?: { code?: string; message: string }
+}
+
+type NativeCommand = (
+  executable: string,
+  args: string[],
+  options: SpawnSyncOptionsWithStringEncoding & { input: string },
+) => NativeCommandResult
+
 /** 正式消费证明只接受父协调器生成的唯一上下文，不猜测工具或重新生成绑定。 */
-export function receiptBinding(args = process.argv.slice(2)) {
-  let values
+export function receiptBinding(args: string[] = process.argv.slice(2)) {
+  let contextPath: string | undefined
   try {
-    ;({ values } = parseArgs({
-      args,
-      options: { 'consumer-context': { type: 'string' } },
-    }))
+    contextPath = parseArgs({ args, options: { 'consumer-context': { type: 'string' } } }).values[
+      'consumer-context'
+    ]
   } catch {
     throw new Error('原生构建证明参数无效；请传唯一 --consumer-context 文件')
   }
@@ -22,14 +35,18 @@ export function receiptBinding(args = process.argv.slice(2)) {
     args.filter(
       (value) => value === '--consumer-context' || value.startsWith('--consumer-context='),
     ).length !== 1 ||
-    !values['consumer-context']
+    !contextPath
   ) {
     throw new Error('原生构建证明必须显式指定唯一 --consumer-context 文件')
   }
-  const consumer = readConsumerContext(values['consumer-context'])
+  const consumer = readConsumerContext(contextPath)
   const verifyUnchanged = consumer.verifyUnchanged
   const executable = consumer.originTool.executable
-  const invoke = (frontend, inventories, execute = spawnSync) => {
+  const invoke = (
+    frontend: unknown,
+    inventories: unknown,
+    execute: NativeCommand = spawnSync,
+  ): NativeCommandResult => {
     verifyUnchanged()
     if (
       typeof frontend !== 'string' ||
@@ -39,7 +56,7 @@ export function receiptBinding(args = process.argv.slice(2)) {
       throw new Error('原生构建证明前端目录必须为不含 ParentDir 的绝对路径')
     }
     checkApplicationPath(frontend, { directory: true, label: '原生构建证明前端目录' })
-    const input = JSON.stringify(inventories)
+    const input = JSON.stringify(inventories) as string
     if (Buffer.byteLength(input) > limit) throw new Error('原生构建证明输入超过 16 MiB')
     try {
       const result = execute(

@@ -11,7 +11,7 @@ type ContextDocument = ConsumerFixture['value']
 type BindingFixture = { sources: { path: string; sha256: string }[]; private?: string }
 
 const nativeBinding: unknown = await import(
-  new URL('../contract-tests/frontend-native-binding.mjs', import.meta.url).href
+  new URL('../contract-tests/frontend-native-binding.ts', import.meta.url).href
 )
 const { receiptBinding } = nativeBinding as {
   receiptBinding(args: string[]): { executable: string; verifyUnchanged(): void }

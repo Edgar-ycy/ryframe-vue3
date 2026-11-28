@@ -5,38 +5,44 @@ import test, { after } from 'node:test'
 import { buildSourceSnapshot } from '../build-source.ts'
 import { captureSourceInventory, sha256 } from '../build-source-inventory.ts'
 import { receiptPath, verifyBuildReceipt, writeBuildReceipt } from '../restore-build.ts'
-import { bindCurrentBytes, fixture, observe } from './frontend-native-receipt-fixture.mjs'
-import './frontend-native-paths.mjs'
-import { receiptBinding } from './frontend-native-binding.mjs'
+import {
+  bindCurrentBytes,
+  fixture,
+  observe,
+  type NativeBuildCheck,
+  type NativeReceiptFixture,
+} from './frontend-native-receipt-fixture.ts'
+import './frontend-native-paths.ts'
+import { receiptBinding } from './frontend-native-binding.ts'
 import { parseJson } from '../resource-render/json.ts'
 
 const sentinel = 'PRIVATE-PARITY-SENTINEL'
 const selected = receiptBinding()
 after(() => selected.verifyUnchanged())
 
-function nativeValidate(value) {
+function nativeValidate(value: NativeReceiptFixture) {
   return selected.invoke(value.root, {
     frontend_inventories: [value.receipt.sources.full],
     backend_inventories: [],
   })
 }
 
-function nodeValidate(value) {
+function nodeValidate(value: NativeReceiptFixture) {
   return verifyBuildReceipt(value.root, { APP_ENV: 'INVALID-SHELL' }, observe)
 }
 
-function rejectedByBoth(value, nodeReason) {
+function rejectedByBoth(value: NativeReceiptFixture, nodeReason?: RegExp) {
   assert.throws(
     () => nodeValidate(value),
     (error) => {
-      assert.ok(!String(error.stack).includes(sentinel))
-      if (nodeReason) assert.match(error.message, nodeReason)
+      assert.ok(!String((error as Error).stack).includes(sentinel))
+      if (nodeReason) assert.match((error as Error).message, nodeReason)
       return true
     },
   )
   const result = nativeValidate(value)
   assert.ifError(result.error)
-  assert.ok(Number.isInteger(result.status) && result.status > 0, '原生消费者必须明确拒绝损坏输入')
+  assert.ok(Number.isInteger(result.status) && result.status! > 0, '原生消费者必须明确拒绝损坏输入')
   assert.equal(result.signal, null)
   assert.equal(result.stdout, '')
   assert.ok(result.stderr.trim())
@@ -51,7 +57,8 @@ test('真实 Node v3 生产者与 Rust 原生消费者 共享文件配置、三�
     const result = nativeValidate(value)
     assert.ifError(result.error)
     assert.equal(result.status, 0, result.stderr)
-    const checked = parseJson(result.stdout)
+    const decoded: unknown = parseJson(result.stdout)
+    const checked = decoded as NativeBuildCheck
     assert.deepEqual(Object.keys(checked).sort(), [
       'backend_domains',
       'frontend_build',
@@ -85,7 +92,8 @@ test('工具文件已知配置节只记录元数据，节内字节漂移仍被�
   const result = nativeValidate(value)
   assert.ifError(result.error)
   assert.equal(result.status, 0, result.stderr)
-  const checked = parseJson(result.stdout)
+  const decoded: unknown = parseJson(result.stdout)
+  const checked = decoded as NativeBuildCheck
   assert.deepEqual(checked.frontend_build.configuration, value.receipt.build.configuration)
   const descriptor = value.receipt.build.configuration.tools.find(
     (item) => item.path === 'config/tools.json',
@@ -119,25 +127,25 @@ test('development 身份允许缺少受管 JSON 的全部父目录', (t) => {
 test('v2、旧环境协议、未知字段、乱序与身份 SHA 同时被实际消费者拒绝', (t) => {
   const value = fixture(t)
   for (const mutate of [
-    (receipt) => {
-      receipt.format_version = 2
+    (receipt: NativeReceiptFixture['receipt']) => {
+      Object.assign(receipt, { format_version: 2 })
     },
-    (receipt) => {
-      receipt.build.environment = { variables: [], files: [] }
+    (receipt: NativeReceiptFixture['receipt']) => {
+      Object.assign(receipt.build, { environment: { variables: [], files: [] } })
     },
-    (receipt) => {
-      receipt.build.environment_files = []
+    (receipt: NativeReceiptFixture['receipt']) => {
+      Object.assign(receipt.build, { environment_files: [] })
     },
-    (receipt) => {
-      receipt.build.configuration.unknown = sentinel
+    (receipt: NativeReceiptFixture['receipt']) => {
+      Object.assign(receipt.build.configuration, { unknown: sentinel })
     },
-    (receipt) => {
+    (receipt: NativeReceiptFixture['receipt']) => {
       receipt.build.configuration.files.reverse()
     },
-    (receipt) => {
+    (receipt: NativeReceiptFixture['receipt']) => {
       receipt.build.identity.frontend_commit = 'a'.repeat(40)
     },
-    (receipt) => {
+    (receipt: NativeReceiptFixture['receipt']) => {
       receipt.build.toolchain.pnpm.observed = 'wrong'
     },
   ]) {
@@ -158,7 +166,7 @@ test('配置、工具、受管身份、实际产物与文件集合的字节漂�
     ['dist/build-identity.json', '{"frontend_commit":"development"}'],
     ['dist/assets/中文.txt', '改变产物'],
     ['dist/extra.txt', '新增产物'],
-  ]) {
+  ] as const) {
     const file = path.join(value.root, relative)
     const original = fs.existsSync(file) ? fs.readFileSync(file) : null
     value.put(relative, bytes)
@@ -193,7 +201,7 @@ test('相同畸形 UTF8/TOML/JSON、未知凭据、严格 host/port 与 URL 错�
       '{"format_version":1,"format_version":1,"frontend_commit":"development"}',
     ],
     [`dist/${receiptPath}`, '{"format_version":3,"format_version":3}'],
-  ]) {
+  ] as const) {
     const file = path.join(value.root, relative)
     const original = fs.existsSync(file) ? fs.readFileSync(file) : null
     value.put(relative, bytes)
@@ -233,7 +241,8 @@ test('原始 Windows junction/.. 路径在规范化之前被两端拒绝', (t) =
     application_config_dir: '.local-tests/linked/../../config',
   })
   bindCurrentBytes(value)
-  value.receipt = parseJson(fs.readFileSync(value.file, 'utf8'))
+  const retained: unknown = parseJson(fs.readFileSync(value.file, 'utf8'))
+  value.receipt = retained as NativeReceiptFixture['receipt']
   // 链接位于忽略目录，源码清单与全部字节绑定有效，拒绝原因必须来自原始路径。
   assert.deepEqual(captureSourceInventory(value.root), value.receipt.sources.full)
   const result = rejectedByBoth(value, /链接|重解析/u)

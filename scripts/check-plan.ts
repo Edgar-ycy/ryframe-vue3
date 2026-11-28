@@ -155,7 +155,7 @@ export function checkTasks(stage: CheckStage, options: CheckOptions = {}): Check
               name: 'consumer-proof',
               dependsOn: ['contract'],
               node: [
-                'scripts/contract-tests/frontend-native-receipt.mjs',
+                'scripts/contract-tests/frontend-native-receipt.ts',
                 '--consumer-context',
                 options.consumerContext,
               ],

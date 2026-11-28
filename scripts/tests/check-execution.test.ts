@@ -88,7 +88,7 @@ test('编排先校验内存来源夹具，再派生显式证明入口；拦截�
   assert.ok(calls[0].args[0].endsWith('generate-api-artifacts.ts'))
   assert.deepEqual(calls[0].args.slice(1), ['--check'])
   assert.deepEqual(calls[1].args, [
-    'scripts/contract-tests/frontend-native-receipt.mjs',
+    'scripts/contract-tests/frontend-native-receipt.ts',
     '--consumer-context',
     value.file,
   ])
@@ -135,6 +135,6 @@ test('无 ctx 的 unit/contract/full 独立编排，不消费旧环境 JSON 或�
   }
   assert.ok(calls.length > 3)
   assert.ok(
-    !calls.some((call) => call.args.some((arg) => arg.includes('frontend-native-receipt.mjs'))),
+    !calls.some((call) => call.args.some((arg) => arg.includes('frontend-native-receipt.ts'))),
   )
 })

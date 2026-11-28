@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import test from 'node:test'
-import { receiptBinding } from '../contract-tests/frontend-native-binding.mjs'
+import test, { type TestContext } from 'node:test'
+import { receiptBinding } from '../contract-tests/frontend-native-binding.ts'
 import { consumerFixture } from './consumer-context-fixture.ts'
 
-function selectedFixture(t) {
+type ExecuteProof = NonNullable<Parameters<ReturnType<typeof receiptBinding>['invoke']>[2]>
+const neverInvoked = (observe: () => void): ExecuteProof => observe as typeof observe & ExecuteProof
+
+function selectedFixture(t: TestContext) {
   const value = consumerFixture(t)
   value.value.frontend_root = process.cwd()
   value.save()
@@ -48,9 +51,13 @@ test('绑定输入漂移在派发前拒绝；派发中漂移覆盖返回成功�
     try {
       fs.appendFileSync(file, ' ')
       assert.throws(() =>
-        before.invoke(value.frontend, input, () => {
-          calls += 1
-        }),
+        before.invoke(
+          value.frontend,
+          input,
+          neverInvoked(() => {
+            calls += 1
+          }),
+        ),
       )
       assert.equal(calls, 0)
     } finally {
@@ -82,9 +89,13 @@ test('过大 stdin 在派发前拒绝，传输错误分类且不泄露部分输�
   }
   assert.throws(
     () =>
-      value.selected.invoke(value.frontend, input, () => {
-        calls += 1
-      }),
+      value.selected.invoke(
+        value.frontend,
+        input,
+        neverInvoked(() => {
+          calls += 1
+        }),
+      ),
     /输入超过 16 MiB/u,
   )
   assert.equal(calls, 0)
@@ -93,7 +104,7 @@ test('过大 stdin 在派发前拒绝，传输错误分类且不泄露部分输�
     ['ETIMEDOUT', /等待超过 60 秒/u],
     ['ENOBUFS', /输出超过 4 MiB/u],
     ['EACCES', /进程传输失败/u],
-  ]) {
+  ] as const) {
     assert.throws(
       () =>
         value.selected.invoke(
@@ -110,9 +121,9 @@ test('过大 stdin 在派发前拒绝，传输错误分类且不泄露部分输�
           },
         ),
       (error) => {
-        assert.match(error.message, message)
-        assert.match(error.message, /不采信部分输出/u)
-        assert.ok(!error.message.includes(sentinel))
+        assert.match((error as Error).message, message)
+        assert.match((error as Error).message, /不采信部分输出/u)
+        assert.ok(!(error as Error).message.includes(sentinel))
         return true
       },
     )
@@ -131,9 +142,9 @@ test('相同字节替换原生程序仍拒绝派发，不把摘要相同当作�
       value.selected.invoke(
         value.frontend,
         { frontend_inventories: [], backend_inventories: [] },
-        () => {
+        neverInvoked(() => {
           calls += 1
-        },
+        }),
       ),
     )
     assert.equal(calls, 0)

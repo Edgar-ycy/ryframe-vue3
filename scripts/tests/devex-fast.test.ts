@@ -3,8 +3,25 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import test from 'node:test'
-import { devexFastTasks, parseDevexFastArguments } from '../devex-fast.mjs'
+import test, { type TestContext } from 'node:test'
+
+type MeasurementArm = 'b0' | 'b1'
+
+interface PlanTask {
+  id: string
+  covers: string[]
+  node?: string[]
+  pnpm?: string[]
+}
+
+interface DevexFastRunner {
+  devexFastTasks(options: { root: string; arm: MeasurementArm; cacheRoot: string }): PlanTask[]
+  parseDevexFastArguments(args: string[]): { plan: boolean }
+}
+
+const runnerUrl = new URL('../devex-fast.mjs', import.meta.url)
+const runner: unknown = await import(runnerUrl.href)
+const { devexFastTasks, parseDevexFastArguments } = runner as DevexFastRunner
 
 const root = path.resolve('devex-plan-input')
 const cacheRoot = path.join(root, '.local-tests', 'profile')
@@ -24,14 +41,14 @@ const logicalTasks = [
   'unit',
 ]
 
-function measurementRepository(t) {
+function measurementRepository(t: TestContext) {
   const parent = realpathSync(tmpdir())
   const root = mkdtempSync(path.join(parent, 'ryframe-devex-fast-'))
   t.after(() => {
     assert.equal(path.dirname(realpathSync(root)), parent)
     rmSync(root, { recursive: true, force: true })
   })
-  const git = (...args) =>
+  const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'commit.gpgSign=false', '-c', 'core.autocrlf=false', ...args], {
       cwd: root,
       windowsHide: true,
@@ -41,7 +58,7 @@ function measurementRepository(t) {
   git('config', '--local', 'user.name', 'DevEx plan fixture')
   git('config', '--local', 'user.email', 'devex-plan@example.invalid')
   mkdirSync(path.join(root, 'scripts'))
-  const writeEntry = (file) => writeFileSync(path.join(root, file), 'export {}\n')
+  const writeEntry = (file: string) => writeFileSync(path.join(root, file), 'export {}\n')
   const commit = () => {
     git('add', '--all')
     git('commit', '--quiet', '-m', 'DevEx plan fixture')
@@ -58,10 +75,10 @@ test('两侧计划覆盖同一九项，当前导入检查同时覆盖 operation 
   repo.commit()
   const baseline = devexFastTasks({ root, arm: 'b0', cacheRoot })
   const frozenCandidate = devexFastTasks({ root, arm: 'b1', cacheRoot })
-  assert.deepEqual(baseline.find((task) => task.id === 'imports').node, [legacyEntry])
-  assert.deepEqual(frozenCandidate.find((task) => task.id === 'imports').node, [legacyEntry])
+  assert.deepEqual(baseline.find((task) => task.id === 'imports')!.node, [legacyEntry])
+  assert.deepEqual(frozenCandidate.find((task) => task.id === 'imports')!.node, [legacyEntry])
   for (const tasks of [baseline, frozenCandidate]) {
-    assert.deepEqual(tasks.find((task) => task.id === 'api-artifacts').node, [
+    assert.deepEqual(tasks.find((task) => task.id === 'api-artifacts')!.node, [
       legacyGenerator,
       '--check',
     ])
@@ -70,12 +87,12 @@ test('两侧计划覆盖同一九项，当前导入检查同时覆盖 operation 
   repo.git('mv', legacyGenerator, currentGenerator)
   repo.commit()
   const candidate = devexFastTasks({ root, arm: 'b1', cacheRoot })
-  assert.deepEqual(candidate.find((task) => task.id === 'api-artifacts').node, [
+  assert.deepEqual(candidate.find((task) => task.id === 'api-artifacts')!.node, [
     currentGenerator,
     '--check',
   ])
-  assert.deepEqual(candidate.find((task) => task.id === 'imports').node, [currentEntry])
-  assert.deepEqual(candidate.find((task) => task.id === 'imports').covers, [
+  assert.deepEqual(candidate.find((task) => task.id === 'imports')!.node, [currentEntry])
+  assert.deepEqual(candidate.find((task) => task.id === 'imports')!.covers, [
     'imports',
     'api-operation-policy',
   ])
@@ -87,7 +104,7 @@ test('两侧计划覆盖同一九项，当前导入检查同时覆盖 operation 
       tasks.flatMap((task) => task.covers),
       logicalTasks,
     )
-    assert.deepEqual(tasks.find((task) => task.id === 'stylelint').pnpm, [
+    assert.deepEqual(tasks.find((task) => task.id === 'stylelint')!.pnpm, [
       'exec',
       'stylelint',
       'src/**/*.{css,scss,vue}',
@@ -101,7 +118,7 @@ test('两侧计划覆盖同一九项，当前导入检查同时覆盖 operation 
     baseline.find((task) => task.id === 'source-size'),
     candidate.find((task) => task.id === 'source-size'),
   )
-  assert.deepEqual(baseline.find((task) => task.id === 'api-operation-policy').node, [
+  assert.deepEqual(baseline.find((task) => task.id === 'api-operation-policy')!.node, [
     'scripts/check-api-operation-usage.mjs',
   ])
 })
@@ -133,7 +150,7 @@ test('计划拒绝缺失、存在两份或与 Git HEAD 不同的检查入口', (
 test('生成计划拒绝缺失、影子、漂移和具有两个入口的检出', (t) => {
   const repo = measurementRepository(t)
   const cacheRoot = path.join(repo.root, '.local-tests', 'profile')
-  const plan = (arm = 'b1') => devexFastTasks({ root: repo.root, arm, cacheRoot })
+  const plan = (arm: MeasurementArm = 'b1') => devexFastTasks({ root: repo.root, arm, cacheRoot })
   repo.writeEntry(legacyEntry)
   repo.commit()
   repo.writeEntry(currentGenerator)

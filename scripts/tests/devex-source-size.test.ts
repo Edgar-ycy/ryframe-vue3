@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const cli = fileURLToPath(new URL('../devex-source-size.ts', import.meta.url))
@@ -11,22 +11,34 @@ const repository = path.resolve(import.meta.dirname, '../..')
 const ownership = 'src/api/generated/ownership.json'
 const legacyGenerator = 'scripts/generate-api-artifacts.mjs'
 const currentGenerator = 'scripts/generate-api-artifacts.ts'
-const lines = (count, newline = '\n') => `line${newline}`.repeat(count)
+interface SourceSizeReport {
+  groups: Record<string, { files: number; max_lines: number }>
+  excluded: Record<string, number>
+  violations: { path: string; lines: number; limit: number }[]
+}
 
-function fixture(t, files, owned = [], generator = currentGenerator) {
+const lines = (count: number, newline = '\n') => `line${newline}`.repeat(count)
+
+function fixture(
+  t: TestContext,
+  files: Record<string, string>,
+  owned: string[] = [],
+  generator = currentGenerator,
+) {
   const parent = path.join(repository, '.local-tests')
   mkdirSync(parent, { recursive: true })
   const directory = mkdtempSync(path.join(parent, 'devex-source-size-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const root = path.join(directory, 'frontend')
   mkdirSync(root)
-  const git = (...args) => execFileSync('git', ['-C', root, ...args], { windowsHide: true })
-  const write = (file, source) => {
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', root, ...args], { windowsHide: true })
+  const write = (file: string, source: string) => {
     const destination = path.join(root, file)
     mkdirSync(path.dirname(destination), { recursive: true })
     writeFileSync(destination, source)
   }
-  const manifest = (...files) =>
+  const manifest = (...files: string[]) =>
     write(
       ownership,
       JSON.stringify({
@@ -64,7 +76,7 @@ test('当前上限包含等号，工作树实际字节按 LF、CRLF、CR 计算'
   f.write('local.vue', lines(601))
   const accepted = f.run()
   assert.equal(accepted.status, 0, accepted.stderr)
-  const { groups } = JSON.parse(accepted.stdout)
+  const { groups } = JSON.parse(accepted.stdout) as SourceSizeReport
   assert.deepEqual(
     Object.values(groups).map(({ files, max_lines }) => [files, max_lines]),
     [
@@ -81,7 +93,7 @@ test('当前上限包含等号，工作树实际字节按 LF、CRLF、CR 计算'
   f.write('src/styles/main.scss', lines(301))
   const rejected = f.run()
   assert.equal(rejected.status, 1)
-  assert.deepEqual(JSON.parse(rejected.stdout).violations, [
+  assert.deepEqual((JSON.parse(rejected.stdout) as SourceSizeReport).violations, [
     { path: 'src/model.d.ts', lines: 301, limit: 300 },
     { path: 'src/styles/main.scss', lines: 301, limit: 300 },
     { path: 'src/view.vue', lines: 601, limit: 600 },
@@ -122,7 +134,7 @@ test('只排除有登记和生成证据的实际资产', (t) => {
   )
   const result = f.run()
   assert.equal(result.status, 1)
-  const report = JSON.parse(result.stdout)
+  const report = JSON.parse(result.stdout) as SourceSizeReport
   assert.deepEqual(report.excluded, {
     openapi_typescript: 1,
     vite_typescript: 1,

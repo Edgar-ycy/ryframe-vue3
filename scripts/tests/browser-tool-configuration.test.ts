@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { EventEmitter } from 'node:events'
+import type { ExecFileSyncOptionsWithStringEncoding } from 'node:child_process'
 import test from 'node:test'
-import { fixture } from './application-config-fixture.mjs'
+import { fixture } from './application-config-fixture.ts'
+import {
+  configured,
+  fakeBrowserChild,
+  verifyGeneratedBrowserConfiguration,
+} from './browser-tool-configuration-fixture.ts'
 import { createBrowserControl, readBrowserControl } from '../browser-control.ts'
 import { realBrowserArtifactDirectories } from '../real-browser-artifacts.ts'
 import { runBrowser, parseBrowserArguments } from '../run-browser.ts'
@@ -13,37 +18,6 @@ import {
   realBrowserCredentials,
   restorePassword,
 } from '../real-browser-environment.mjs'
-
-function configured(t) {
-  const selected = fixture(t)
-  const input = {
-    scopeId: 'browser-tool-unit',
-    tenantId: 'system',
-    username: 'admin',
-    credentialEndpoint: 'http://127.0.0.1:49152/v1/credentials',
-    workerTool: {
-      root: path.resolve('中文 工具来源 N'),
-      binding: {
-        path: path.resolve('中文 工具来源 N', '.local-tests/frontend-origin-tool.json'),
-        bytes: 256,
-        sha256: 'a'.repeat(64),
-      },
-    },
-    backendDir: path.resolve('中文 业务后端 O'),
-    runtimeDir: path.resolve('中文 运行目录'),
-    requestCapacity: 100,
-    requestWindowSeconds: 60,
-    loginCapacity: 5,
-    loginWindowSeconds: 60,
-    loginBudgetState: path.resolve('登录 预算.json'),
-    channel: 'chromium',
-    fixture: 'business',
-    runId: 'unit-run',
-  }
-  fs.mkdirSync(path.join(selected.root, '.local-tests'))
-  selected.write('.local-tests/frontend-tools.json', { real_browser: input })
-  return { ...selected, input }
-}
 
 test('业务凭据由受管代理读取且公开绑定和控制文件均不包含密码', (t) => {
   const { root, input } = configured(t)
@@ -55,13 +29,18 @@ test('业务凭据由受管代理读取且公开绑定和控制文件均不包�
     assert.equal(binding.serverMode, 'preview')
     assert.equal(binding.fixture, 'business')
     assert.equal(binding.channel, undefined)
-    assert.ok(path.isAbsolute(binding.gateEndpoint))
-    const execute = (_command, argv, options) => {
+    assert.ok(path.isAbsolute(binding.gateEndpoint!))
+    const execute = (
+      _command: string,
+      argv: readonly string[],
+      options: ExecFileSyncOptionsWithStringEncoding,
+    ) => {
       assert.equal(argv.at(-1), input.credentialEndpoint)
       assert.equal(options.encoding, 'utf8')
       return '{"password":"PRIVATE-SENTINEL"}'
     }
-    assert.equal(realBrowserCredentials(root, execute).password, 'PRIVATE-SENTINEL')
+    const broker = execute as NonNullable<Parameters<typeof realBrowserCredentials>[1]>
+    assert.equal(realBrowserCredentials(root, broker).password, 'PRIVATE-SENTINEL')
     const bytes = fs.readFileSync(path.join(root, '.local-tests/browser-control.json'), 'utf8')
     for (const value of [bytes, JSON.stringify(binding)])
       assert.doesNotMatch(value, /PRIVATE-SENTINEL/u)
@@ -91,7 +70,7 @@ test('工具文件运行中漂移即失败，未知字段和坏 JSON 不回显�
     fs.writeFileSync(file, text)
     assert.throws(
       () => loadRealBrowserEnvironment(root),
-      (error) => !error.message.includes('PRIVATE-SENTINEL'),
+      (error) => !(error as Error).message.includes('PRIVATE-SENTINEL'),
     )
   }
 })
@@ -108,7 +87,7 @@ test('控制文件被替换时保留现场，不清理其他控制器的证据',
 test('smoke 每次分配新代次，CLI 模式使用受管文件传递', (t) => {
   const { root, write } = fixture(t)
   write('config/tools.json', { browser_smoke: { channel: 'chromium', serverMode: 'dev' } })
-  const attempts = []
+  const attempts: ReturnType<typeof loadSmokeBrowserConfiguration>['attempt'][] = []
   for (let index = 0; index < 2; index += 1) {
     const close = createBrowserControl(root, { server: 'preview' })
     try {
@@ -174,11 +153,11 @@ test('受管 core 复验按控制器代次保存报告与结果，保留原产�
     },
   })
   const options = parseBrowserArguments(['--real', '--fixture', 'core', '--server', 'dev'])
-  const attempts = []
+  const attempts: ReturnType<typeof realBrowserArtifactDirectories>[] = []
   for (const sentinel of ['first', 'second']) {
     await runBrowser(options, root, (_command, argv) => {
       assert.ok(argv.includes('playwright.real.config.ts'))
-      const { attempt } = readBrowserControl(root)
+      const { attempt } = readBrowserControl(root)!
       const binding = loadRealBrowserEnvironment(root)
       assert.equal(binding.runId, undefined)
       const directories = realBrowserArtifactDirectories(root, binding)
@@ -191,9 +170,7 @@ test('受管 core 复验按控制器代次保存报告与结果，保留原产�
         fs.writeFileSync(path.join(root, directory, 'sentinel'), sentinel, { flag: 'wx' })
       }
       attempts.push(directories)
-      const child = new EventEmitter()
-      queueMicrotask(() => child.emit('exit', 0, null))
-      return child
+      return fakeBrowserChild(0)
     })
     assert.equal(readBrowserControl(root), undefined)
   }
@@ -245,7 +222,7 @@ test('显式 runId 的已有产物和产物路径上的链接在 Playwright 启�
       ),
       ancestor
         ? /真实浏览器产物目录.*(?:链接|重解析)/u
-        : (error) => error.message.includes(`真实浏览器产物目录已存在：${relative}`),
+        : (error) => (error as Error).message.includes(`真实浏览器产物目录已存在：${relative}`),
     )
     assert.equal(readBrowserControl(root), undefined)
     if (isLink) assert.ok(fs.lstatSync(link).isSymbolicLink())
@@ -271,9 +248,7 @@ test('运行器保留失败语义和清理，使用假进程不启动浏览器�
           reportDirectory: '.local-tests/playwright-real/report/business/preview/unit-run',
           resultsDirectory: '.local-tests/playwright-real/results/business/preview/unit-run',
         })
-        const child = new EventEmitter()
-        queueMicrotask(() => child.emit('exit', status, null))
-        return child
+        return fakeBrowserChild(status)
       },
     )
     if (status) await assert.rejects(running, /9/u)
@@ -289,103 +264,7 @@ test('运行器保留失败语义和清理，使用假进程不启动浏览器�
     assert.throws(() => parseBrowserArguments(argv))
 })
 
-test('生成页面运行器独占执行专用 config，拒绝恢复和业务凭据且不留下控制文件', async (t) => {
-  const { root, write, input } = configured(t)
-  const core = {
-    ...input,
-    fixture: 'core',
-    runId: undefined,
-    credentialEndpoint: undefined,
-    password: 'CORE-PRIVATE',
-  }
-  const options = parseBrowserArguments(['--real', '--fixture', 'core', '--generated'])
-  for (const invalid of [
-    input,
-    { ...core, restore: {} },
-    { ...core, credentialEndpoint: input.credentialEndpoint },
-  ]) {
-    write('.local-tests/frontend-tools.json', { real_browser: invalid })
-    await assert.rejects(runBrowser(options, root, () => assert.fail('非法组合不得启动进程')))
-    assert.equal(fs.existsSync(path.join(root, '.local-tests/browser-control.json')), false)
-  }
-  for (const invalid of [{ spec: 'catalog.spec.ts' }, { ...options, spec: '../catalog.spec.ts' }]) {
-    await assert.rejects(
-      runBrowser(invalid, root, () => assert.fail('非法选择不得启动进程')),
-      /spec/u,
-    )
-    assert.equal(readBrowserControl(root), undefined)
-  }
-  write('.local-tests/frontend-tools.json', { real_browser: core })
-  for (const spec of [undefined, 'generated-catalog-page.spec.ts']) {
-    for (const status of [0, 9]) {
-      const running = runBrowser(
-        { ...options, ...(spec ? { spec } : {}) },
-        root,
-        (_command, argv) => {
-          assert.equal(argv[argv.indexOf('--config') + 1], 'playwright.generated.config.ts')
-          assert.deepEqual(argv.slice(argv.indexOf('playwright')), [
-            'playwright',
-            'test',
-            '--config',
-            'playwright.generated.config.ts',
-            ...(spec
-              ? [
-                  String.raw`(?:^|[/\\])tests[/\\]browser-generated[/\\]generated-catalog-page\.spec\.ts$`,
-                ]
-              : []),
-          ])
-          if (spec) {
-            const filter = new RegExp(argv.at(-1))
-            for (const target of [
-              `tests/browser-generated/${spec}`,
-              `/workspace/tests/browser-generated/${spec}`,
-              String.raw`D:\workspace\tests\browser-generated\generated-catalog-page.spec.ts`,
-            ])
-              assert.match(target, filter)
-            for (const other of [
-              `tests/browser-generated/${spec}.backup`,
-              `tests/browser-generated/nested/${spec}`,
-              String.raw`D:\workspace\tests\browser-generated\nested\generated-catalog-page.spec.ts`,
-              'tests/browser-generated/generated-catalog-pageXspecYts',
-              `other-tests/browser-generated/${spec}`,
-            ])
-              assert.doesNotMatch(other, filter)
-          }
-          const control = readBrowserControl(root)
-          const binding = loadRealBrowserEnvironment(root)
-          assert.equal(control.overrides.fixture, 'core')
-          assert.equal(binding.runId, undefined)
-          assert.equal(
-            realBrowserArtifactDirectories(root, binding).resultsDirectory,
-            `.local-tests/playwright-real/results/core/dev/${control.attempt}`,
-          )
-          const child = new EventEmitter()
-          queueMicrotask(() => child.emit('exit', status, null))
-          return child
-        },
-      )
-      if (status) await assert.rejects(running, /9/u)
-      else await running
-      assert.equal(readBrowserControl(root), undefined)
-    }
-  }
-  for (const args of [
-    ['--spec', 'catalog.spec.ts'],
-    ['--real', '--spec', 'catalog.spec.ts'],
-    ['--real', '--generated', '--spec'],
-    ['--real', '--generated', '--spec', '--real'],
-    ['--real', '--generated', '--spec', 'catalog.spec.ts', '--spec', 'catalog.spec.ts'],
-    ...[
-      '',
-      '..',
-      '../catalog.spec.ts',
-      'sub/catalog.spec.ts',
-      'sub\\catalog.spec.ts',
-      'catalog.ts',
-    ].map((spec) => ['--real', '--generated', '--spec', spec]),
-    ['--generated'],
-    ['--real', '--generated', '--fixture', 'business'],
-    ['--real', '--generated', '--generated'],
-  ])
-    assert.throws(() => parseBrowserArguments(args))
-})
+test(
+  '生成页面运行器独占执行专用 config，拒绝恢复和业务凭据且不留下控制文件',
+  verifyGeneratedBrowserConfiguration,
+)

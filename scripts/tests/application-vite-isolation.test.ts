@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { fixture } from './application-config-fixture.mjs'
+import { fixture } from './application-config-fixture.ts'
 
 const repository = fileURLToPath(new URL('../..', import.meta.url))
 

@@ -1,15 +1,16 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import type { TestContext } from 'node:test'
 import { fileHash } from '../application-config-files.ts'
 
 export const sentinel = 'PRIVATE-CONSUMER-CONTEXT-SENTINEL'
 
-export function consumerFixture(t) {
+export function consumerFixture(t: TestContext) {
   const base = path.join(process.cwd(), '.local-tests/consumer-context-tests')
   fs.mkdirSync(base, { recursive: true })
   const root = fs.mkdtempSync(path.join(base, '中文 '))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
-  const put = (relative, bytes) => {
+  const put = (relative: string, bytes: string | Uint8Array) => {
     const file = path.join(root, relative)
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, bytes)
@@ -74,7 +75,7 @@ export function consumerFixture(t) {
     })),
   }
   const file = path.join(root, 'consumer.json')
-  const save = (document = value) => fs.writeFileSync(file, JSON.stringify(document))
+  const save = (document: unknown = value) => fs.writeFileSync(file, JSON.stringify(document))
   save()
   return { root, backend, frontend, binding, executable, file, value, save, put }
 }

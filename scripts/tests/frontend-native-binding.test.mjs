@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { receiptBinding } from '../contract-tests/frontend-native-binding.mjs'
-import { consumerFixture } from './consumer-context-fixture.mjs'
+import { consumerFixture } from './consumer-context-fixture.ts'
 
 function selectedFixture(t) {
   const value = consumerFixture(t)

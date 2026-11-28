@@ -4,7 +4,7 @@ import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
 import { loadApplicationConfig } from '../application-config.ts'
-import { child, defaults, fixture, hash, toml, snapshot } from './application-config-fixture.mjs'
+import { child, defaults, fixture, hash, toml, snapshot } from './application-config-fixture.ts'
 
 test('三环境精确选择与公开投影、来源字节摘要', (t) => {
   const { root, write } = fixture(t)
@@ -57,7 +57,7 @@ test('公共可缺省，选中环境必须完整且始终必需', (t) => {
   assert.throws(
     () => loadApplicationConfig(root, { environment: 'test' }),
     (error) => {
-      assert.match(error.message, /app.test.toml.*APP_ENV=test.*ENOENT.*创建/u)
+      assert.match((error as Error).message, /app.test.toml.*APP_ENV=test.*ENOENT.*创建/u)
       return true
     },
   )
@@ -111,9 +111,9 @@ test('未知字段、凭据和错误结构失败且不回显输入', (t) => {
     assert.throws(
       () => loadApplicationConfig(root, { environment: 'dev' }),
       (error) => {
-        assert.ok(!error.message.includes('PRIVATE-SENTINEL'))
+        assert.ok(!(error as Error).message.includes('PRIVATE-SENTINEL'))
         const category = value === null || Array.isArray(value) ? /TOML 语法错误/u : /字段校验/u
-        assert.match(error.message, category)
+        assert.match((error as Error).message, category)
         return true
       },
     )
@@ -141,13 +141,19 @@ test('端口和 host 边界及非法环境全部拒绝', (t) => {
   write('config/app.dev.toml', { server: { port: 1 } })
   assert.equal(loadApplicationConfig(root, { environment: 'dev' }).server.port, 1)
   for (const environment of ['', 'DEV', 'production', ' dev', 'prod ', null, 1]) {
-    assert.throws(() => loadApplicationConfig(root, { environment }), /APP_ENV/u)
+    assert.throws(
+      () => loadApplicationConfig(root, { environment: environment as string }),
+      /APP_ENV/u,
+    )
   }
   for (const invalid of [undefined, null, 0, {}, '', 'bad\0', 'bad\r', 'bad\n']) {
-    assert.throws(() => loadApplicationConfig(invalid), /公开配置目录/u)
+    assert.throws(() => loadApplicationConfig(invalid as string), /公开配置目录/u)
   }
   for (const directory of [null, 0, {}, '', 'bad\0', 'bad\r', 'bad\n']) {
-    assert.throws(() => loadApplicationConfig(root, { directory }), /公开配置目录/u)
+    assert.throws(
+      () => loadApplicationConfig(root, { directory: directory as string }),
+      /公开配置目录/u,
+    )
   }
 })
 
@@ -169,8 +175,8 @@ test('两种 origin 共用现有 URL 约束，拒绝凭据与路径', (t) => {
       assert.throws(
         () => loadApplicationConfig(root, { environment: 'dev' }),
         (error) => {
-          assert.ok(!error.message.includes('PRIVATE-SENTINEL'))
-          assert.ok(error.message.includes(field))
+          assert.ok(!(error as Error).message.includes('PRIVATE-SENTINEL'))
+          assert.ok((error as Error).message.includes(field))
           return true
         },
       )
@@ -188,8 +194,8 @@ test('严格 UTF-8 与 TOML 语法错误保留安全位置，不回显原文', (
     assert.throws(
       () => loadApplicationConfig(root, { environment: 'dev' }),
       (error) => {
-        assert.ok(!error.message.includes('PRIVATE-SENTINEL'))
-        assert.match(error.message, /UTF-8|line \d+ column/u)
+        assert.ok(!(error as Error).message.includes('PRIVATE-SENTINEL'))
+        assert.match((error as Error).message, /UTF-8|line \d+ column/u)
         return true
       },
     )
@@ -234,17 +240,17 @@ test('公共文件权限错误保留 code 且不视为空，不创建缺失目�
   )
   assert.ok(!fs.existsSync(path.join(root, 'missing-config')))
   const stat = fs.lstatSync
-  t.mock.method(fs, 'lstatSync', (file, ...args) => {
-    if (file === path.join(root, 'config/app.toml')) {
+  t.mock.method(fs, 'lstatSync', (...args: Parameters<typeof stat>) => {
+    if (args[0] === path.join(root, 'config/app.toml')) {
       throw Object.assign(new Error('PRIVATE-SENTINEL'), { code: 'EACCES' })
     }
-    return stat(file, ...args)
+    return stat(...args)
   })
   assert.throws(
     () => loadApplicationConfig(root, { environment: 'dev' }),
     (error) => {
-      assert.match(error.message, /IO EACCES/u)
-      assert.ok(!error.message.includes('PRIVATE-SENTINEL'))
+      assert.match((error as Error).message, /IO EACCES/u)
+      assert.ok(!(error as Error).message.includes('PRIVATE-SENTINEL'))
       return true
     },
   )
@@ -263,8 +269,9 @@ test('成功读取不改写输入，不创建目录，来源字节或文件集�
   assert.deepEqual(snapshot(path.join(root, 'config')), before)
   const read = fs.readFileSync
   let changed = false
-  t.mock.method(fs, 'readFileSync', (file, ...args) => {
-    const result = read(file, ...args)
+  t.mock.method(fs, 'readFileSync', (...args: Parameters<typeof read>) => {
+    const [file] = args
+    const result = read(...args)
     if (!changed && file === path.join(root, 'config/app.dev.toml')) {
       changed = true
       fs.writeFileSync(file, '[server]\nport = 6001\n')
@@ -280,8 +287,9 @@ test('公共文件在读取期间出现也属于来源集合漂移', (t) => {
   fs.writeFileSync(path.join(root, 'config/app.dev.toml'), toml(defaults))
   const read = fs.readFileSync
   let changed = false
-  t.mock.method(fs, 'readFileSync', (file, ...args) => {
-    const result = read(file, ...args)
+  t.mock.method(fs, 'readFileSync', (...args: Parameters<typeof read>) => {
+    const [file] = args
+    const result = read(...args)
     if (!changed && file === path.join(root, 'config/app.dev.toml')) {
       changed = true
       fs.writeFileSync(path.join(root, 'config/app.toml'), '# 新出现的公共文件\n')

@@ -17,7 +17,7 @@ const {
     root: string
     write: (name: string, value: unknown) => void
   }
-} = await import(new URL('./application-config-fixture.mjs', import.meta.url).href)
+} = await import(new URL('./application-config-fixture.ts', import.meta.url).href)
 
 const source = fs.readFileSync(new URL('../../openapi/openapi.json', import.meta.url))
 const metadata = { backend_repository: 'owner/backend', backend_commit: 'a'.repeat(40) }

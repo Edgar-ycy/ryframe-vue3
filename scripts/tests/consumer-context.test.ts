@@ -4,13 +4,24 @@ import path from 'node:path'
 import test from 'node:test'
 import { readConsumerContext } from '../consumer-context.ts'
 import { fileHash } from '../application-config-files.ts'
-import { receiptBinding } from '../contract-tests/frontend-native-binding.mjs'
-import { consumerFixture, sentinel } from './consumer-context-fixture.mjs'
+import { consumerFixture, sentinel } from './consumer-context-fixture.ts'
 
-const read = (value) => readConsumerContext(value.file, { frontendRoot: value.frontend })
-const safeFailure = (action) =>
+type ConsumerFixture = ReturnType<typeof consumerFixture>
+type ContextDocument = ConsumerFixture['value']
+type BindingFixture = { sources: { path: string; sha256: string }[]; private?: string }
+
+const nativeBinding: unknown = await import(
+  new URL('../contract-tests/frontend-native-binding.mjs', import.meta.url).href
+)
+const { receiptBinding } = nativeBinding as {
+  receiptBinding(args: string[]): { executable: string; verifyUnchanged(): void }
+}
+
+const read = (value: ConsumerFixture) =>
+  readConsumerContext(value.file, { frontendRoot: value.frontend })
+const safeFailure = (action: () => unknown) =>
   assert.throws(action, (error) => {
-    assert.ok(!String(error.stack).includes(sentinel))
+    assert.ok(!String((error as Error).stack).includes(sentinel))
     return true
   })
 
@@ -52,22 +63,22 @@ test('未知与缺失字段、旧版本、类型、非规范摘要和来源字�
   const value = consumerFixture(t)
   for (const mutate of [
     (v) => {
-      v.private = sentinel
+      Object.assign(v, { private: sentinel })
     },
     (v) => {
-      delete v.origin_tool_binding
+      delete (v as Partial<ContextDocument>).origin_tool_binding
     },
     (v) => {
       v.format_version = 2
     },
     (v) => {
-      v.format_version = '1'
+      Object.assign(v, { format_version: '1' })
     },
     (v) => {
-      v.origin_tool_binding = []
+      Object.assign(v, { origin_tool_binding: [] })
     },
     (v) => {
-      v.origin_tool_binding.private = sentinel
+      Object.assign(v.origin_tool_binding, { private: sentinel })
     },
     (v) => {
       v.origin_tool_binding.bytes = 0
@@ -94,10 +105,10 @@ test('未知与缺失字段、旧版本、类型、非规范摘要和来源字�
       v.origin_tool_binding.path = value.executable
     },
     (v) => {
-      v.tool_configuration = null
+      Object.assign(v, { tool_configuration: null })
     },
     (v) => {
-      v.tool_configuration[0].private = sentinel
+      Object.assign(v.tool_configuration[0], { private: sentinel })
     },
     (v) => {
       v.tool_configuration[0].sha256 = 'A'.repeat(64)
@@ -114,7 +125,7 @@ test('未知与缺失字段、旧版本、类型、非规范摘要和来源字�
     (v) => {
       v.tool_configuration.pop()
     },
-  ]) {
+  ] satisfies ((value: ContextDocument) => void)[]) {
     const changed = structuredClone(value.value)
     mutate(changed)
     value.save(changed)
@@ -124,22 +135,27 @@ test('未知与缺失字段、旧版本、类型、非规范摘要和来源字�
 
 test('arguments 恰有五对已知参数，验证唯一性、类型和既有值域', (t) => {
   const value = consumerFixture(t)
+  const argsWith = value.value.arguments as string[] & {
+    with(index: number, replacement: string | boolean): (string | boolean)[]
+  }
   for (const args of [
     null,
     [],
     [...value.value.arguments, '--extra', sentinel],
     ['--mode', 'formal', '--mode', 'formal', ...value.value.arguments.slice(4)],
-    ...[
-      [0, '--unknown'],
-      [1, 'bad'],
-      [3, 'relative.json'],
-      [5, 'short'],
-      [7, 'https://example.invalid'],
-      [9, 'yes'],
-      [9, true],
-      [1, ''],
-      [1, '\0'],
-    ].map(([index, replacement]) => value.value.arguments.with(index, replacement)),
+    ...(
+      [
+        [0, '--unknown'],
+        [1, 'bad'],
+        [3, 'relative.json'],
+        [5, 'short'],
+        [7, 'https://example.invalid'],
+        [9, 'yes'],
+        [9, true],
+        [1, ''],
+        [1, '\0'],
+      ] as const
+    ).map(([index, replacement]) => argsWith.with(index, replacement)),
   ]) {
     value.save({ ...value.value, arguments: args })
     safeFailure(() => read(value))
@@ -245,14 +261,14 @@ test('重新绑定描述文件仍拒绝来源数组乱序和未知工具字段',
   const value = consumerFixture(t)
   const original = fs.readFileSync(value.binding)
   for (const mutate of [
-    (binding) => {
+    (binding: BindingFixture) => {
       binding.sources.reverse()
     },
-    (binding) => {
+    (binding: BindingFixture) => {
       binding.private = sentinel
     },
   ]) {
-    const binding = JSON.parse(original)
+    const binding = JSON.parse(original.toString('utf8')) as BindingFixture
     mutate(binding)
     const bytes = Buffer.from(JSON.stringify(binding))
     fs.writeFileSync(value.binding, bytes)

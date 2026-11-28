@@ -5,16 +5,16 @@ import test from 'node:test'
 import { TomlError } from 'smol-toml'
 import { loadApplicationConfig } from '../application-config.ts'
 import { applicationTomlError, parseApplicationToml } from '../application-config-toml.ts'
-import { defaults, fixture, hash, json } from './application-config-fixture.mjs'
+import { defaults, fixture, hash, json } from './application-config-fixture.ts'
 
-function rejected(root, source, expected) {
+function rejected(root: string, source: string, expected: RegExp) {
   fs.writeFileSync(path.join(root, 'config/app.dev.toml'), source)
   assert.throws(
     () => loadApplicationConfig(root, { environment: 'dev' }),
     (error) => {
-      assert.match(error.message, expected)
-      assert.doesNotMatch(error.stack, /PRIVATE-SENTINEL/u)
-      assert.equal(error.cause, undefined)
+      assert.match((error as Error).message, expected)
+      assert.doesNotMatch((error as Error).stack!, /PRIVATE-SENTINEL/u)
+      assert.equal((error as Error).cause, undefined)
       return true
     },
   )
@@ -101,8 +101,8 @@ test('inline 深度上限32拒绝深层数组，普通浅层 TOML 仍可解析',
 test('只投影安全正整数位置，未知错误固定分类且不携带原始 cause', () => {
   const error = new TomlError('PRIVATE-SENTINEL', { toml: 'PRIVATE-SENTINEL', ptr: 0 })
   for (const invalid of [0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, '1']) {
-    error.line = invalid
-    error.column = invalid
+    error.line = invalid as number
+    error.column = invalid as number
     const safe = applicationTomlError(error, '选中的公开文件')
     assert.doesNotMatch(safe.message, /line|column|PRIVATE-SENTINEL/u)
     assert.equal(safe.cause, undefined)
@@ -111,7 +111,7 @@ test('只投影安全正整数位置，未知错误固定分类且不携带原�
   error.column = 7
   const safe = applicationTomlError(error, '选中的公开文件')
   assert.match(safe.message, /line 2 column 7/u)
-  assert.doesNotMatch(safe.stack, /PRIVATE-SENTINEL/u)
+  assert.doesNotMatch(safe.stack!, /PRIVATE-SENTINEL/u)
   const unknown = new Error('PRIVATE-SENTINEL')
   Object.defineProperty(unknown, 'message', {
     get() {

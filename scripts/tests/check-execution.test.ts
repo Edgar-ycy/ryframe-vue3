@@ -9,18 +9,7 @@ import test, { type TestContext } from 'node:test'
 import { canonicalJson, sha256 } from '../api-contract-state.ts'
 import { parseArguments } from '../check-plan.ts'
 import { runCheck } from '../check.ts'
-
-const {
-  consumerFixture,
-}: {
-  consumerFixture(t: TestContext): {
-    file: string
-    binding: string
-    backend: string
-    value: { frontend_root: string; arguments: string[] }
-    save(): void
-  }
-} = await import(new URL('./consumer-context-fixture.mjs', import.meta.url).href)
+import { consumerFixture } from './consumer-context-fixture.ts'
 
 function contractState() {
   const document: { openapi: string } = JSON.parse(

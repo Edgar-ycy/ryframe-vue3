@@ -3,14 +3,14 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { checkApplicationPath, createWindowsAttributeCheck } from '../application-config-paths.ts'
 import { loadApplicationConfig } from '../application-config.ts'
 
 const repository = fileURLToPath(new URL('../..', import.meta.url))
 
-function fixture(t) {
+function fixture(t: TestContext) {
   const parent = path.join(repository, '.local-tests/application-config-path-tests')
   fs.mkdirSync(parent, { recursive: true })
   const root = fs.mkdtempSync(path.join(parent, '宽字符 中文 😀-'))
@@ -27,22 +27,23 @@ function fixture(t) {
   return root
 }
 
-function fakeNative(attributes, lastError = () => 5) {
-  const calls = []
+function fakeNative(attributes: (file: string) => unknown, lastError = () => 5) {
+  const calls: string[] = []
   const load = () => {
     calls.push('load')
-    return {
-      func(signature) {
-        calls.push(signature)
-        return signature.includes('GetFileAttributesW') ? attributes : lastError
-      },
+    function func(signature: 'uint32_t __stdcall GetFileAttributesW(str16 path)'): typeof attributes
+    function func(signature: 'uint32_t __stdcall GetLastError()'): typeof lastError
+    function func(signature: string) {
+      calls.push(signature)
+      return signature.includes('GetFileAttributesW') ? attributes : lastError
     }
+    return { func }
   }
   return { check: createWindowsAttributeCheck(load), calls }
 }
 
 test('Native 接口宽字符签名、uint32 协议及只读 DLL 懒缓存', () => {
-  const observed = []
+  const observed: string[] = []
   const native = fakeNative((file) => {
     observed.push(file)
     return 0x20
@@ -72,7 +73,7 @@ test('任意包含 reparse 位的属性均拒绝，不依赖 Node 将其识别�
 
 test('INVALID_FILE_ATTRIBUTES 立即取得系统错误码，禁止 fallback 或泄密', (t) => {
   const root = fixture(t)
-  const events = []
+  const events: string[] = []
   const native = fakeNative(
     () => {
       events.push('attributes')
@@ -86,7 +87,7 @@ test('INVALID_FILE_ATTRIBUTES 立即取得系统错误码，禁止 fallback 或�
   assert.throws(
     () => native.check(path.join(root, 'config/app.toml'), '公开文件'),
     (error) => {
-      assert.match(error.message, /GetFileAttributesW.*Win32 error code 5.*禁止降级/u)
+      assert.match((error as Error).message, /GetFileAttributesW.*Win32 error code 5.*禁止降级/u)
       return true
     },
   )
@@ -108,8 +109,8 @@ test('INVALID_FILE_ATTRIBUTES 立即取得系统错误码，禁止 fallback 或�
     assert.throws(
       () => invalid.check('unused', '公开文件'),
       (error) => {
-        assert.ok(!error.message.includes('PRIVATE-SENTINEL'))
-        assert.match(error.message, /uint32/u)
+        assert.ok(!(error as Error).message.includes('PRIVATE-SENTINEL'))
+        assert.match((error as Error).message, /uint32/u)
         return true
       },
     )
@@ -123,8 +124,8 @@ test('Native 加载及调用失败给安装修复提示，不输出原生错误�
   assert.throws(
     () => check('unused', '公开文件'),
     (error) => {
-      assert.match(error.message, /Corepack.*锁文件.*koffi 3.3.2/u)
-      assert.ok(!error.message.includes('PRIVATE-SENTINEL'))
+      assert.match((error as Error).message, /Corepack.*锁文件.*koffi 3.3.2/u)
+      assert.ok(!(error as Error).message.includes('PRIVATE-SENTINEL'))
       return true
     },
   )
@@ -134,8 +135,8 @@ test('Native 加载及调用失败给安装修复提示，不输出原生错误�
   assert.throws(
     () => native.check('unused', '公开文件'),
     (error) => {
-      assert.match(error.message, /禁止降级/u)
-      assert.ok(!error.message.includes('PRIVATE-SENTINEL'))
+      assert.match((error as Error).message, /禁止降级/u)
+      assert.ok(!(error as Error).message.includes('PRIVATE-SENTINEL'))
       return true
     },
   )
@@ -196,7 +197,7 @@ test('原始 root 与 directory 的 link/.. 不能经 resolve 或 join 绕过', 
 test('普通目录的 .. 保持原语义，原始前缀先检查才推进', (t) => {
   const root = fixture(t)
   fs.mkdirSync(path.join(root, 'ordinary'))
-  const visited = []
+  const visited: string[] = []
   const file = checkApplicationPath(`${root}/ordinary/../config/app.toml`, {
     attributes: (current) => visited.push(current),
   })

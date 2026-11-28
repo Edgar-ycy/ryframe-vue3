@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { loadFrontendConfiguration, loadFrontendToolConfig } from '../frontend-tool-config.ts'
-import { defaults, fixture, hash } from './application-config-fixture.mjs'
+import { defaults, fixture, hash } from './application-config-fixture.ts'
 
 test('工具配置可缺省、局部合并且本机优先，来源只包含真实读取文件', (t) => {
   const { root, write } = fixture(t)
@@ -54,8 +54,8 @@ test('已存在的工具文件类型、编码、JSON 和未知私有字段错误
     assert.throws(
       () => loadFrontendToolConfig(root),
       (error) => {
-        assert.doesNotMatch(error.message, /PRIVATE-SENTINEL/u)
-        return /工具配置/u.test(error.message)
+        assert.doesNotMatch((error as Error).message, /PRIVATE-SENTINEL/u)
+        return /工具配置/u.test((error as Error).message)
       },
     )
   }
@@ -91,8 +91,9 @@ test('工具读取期间来源字节改变拒绝', (t) => {
   write('config/tools.json', {})
   const read = fs.readFileSync
   let changed = false
-  t.mock.method(fs, 'readFileSync', (file, ...args) => {
-    const result = read(file, ...args)
+  t.mock.method(fs, 'readFileSync', (...args: Parameters<typeof read>) => {
+    const [file] = args
+    const result = read(...args)
     if (!changed && file === path.join(root, 'config/tools.json')) {
       changed = true
       fs.writeFileSync(file, '{ }\n')
@@ -108,8 +109,9 @@ test('读取期间新增本机工具文件不得从可缺省集合中漏过', (t
   fs.mkdirSync(path.join(root, '.local-tests'))
   const read = fs.readFileSync
   let reads = 0
-  t.mock.method(fs, 'readFileSync', (file, ...args) => {
-    const result = read(file, ...args)
+  t.mock.method(fs, 'readFileSync', (...args: Parameters<typeof read>) => {
+    const [file] = args
+    const result = read(...args)
     if (file === path.join(root, 'config/tools.json') && ++reads === 2) {
       write('.local-tests/frontend-tools.json', {})
     }
@@ -123,8 +125,9 @@ test('公开配置读完后工具复核期间的应用配置漂移也拒绝', (t
   write('config/tools.json', {})
   const read = fs.readFileSync
   let reads = 0
-  t.mock.method(fs, 'readFileSync', (file, ...args) => {
-    const result = read(file, ...args)
+  t.mock.method(fs, 'readFileSync', (...args: Parameters<typeof read>) => {
+    const [file] = args
+    const result = read(...args)
     if (file === path.join(root, 'config/tools.json') && ++reads === 3) {
       write('config/app.dev.toml', { server: { port: 6400 } })
     }

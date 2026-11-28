@@ -73,7 +73,7 @@ export default defineConfig({
   webServer: externalBaseUrl
     ? undefined
     : {
-        command: `node scripts/run-real-browser-server.mjs ${serverMode} ${port}`,
+        command: `node scripts/run-real-browser-server.ts ${serverMode} ${port}`,
         reuseExistingServer: false,
         stderr: 'pipe',
         stdout: 'pipe',

@@ -7,12 +7,14 @@ import {
   BrowserServerUsageError,
   parseBrowserServerArguments,
   startRealBrowserServer,
-} from '../run-real-browser-server.mjs'
+} from '../run-real-browser-server.ts'
 
 const endpoint =
   process.platform === 'win32'
     ? '\\\\.\\pipe\\含 空格 browser-gate'
     : '/tmp/含 空格 browser-gate.sock'
+
+type ServerEvent = string | [string, unknown]
 
 test('模式、端口和中文空格 IPC 地址按独立参数解析', () => {
   assert.deepEqual(parseBrowserServerArguments(['preview', '4174'], { gateEndpoint: endpoint }), {
@@ -34,7 +36,7 @@ test('正式 业务 preview 强制绑定响应审计，其他模式拒绝该输�
   const output = resolve('.local-tests', 'business preview', 'responses.json')
   const environment = {
     gateEndpoint: endpoint,
-    fixture: 'business',
+    fixture: 'business' as const,
     runId: 'r24-business-preview',
     scopeId: 'fixture-source',
     previewResponseAudit: output,
@@ -61,38 +63,39 @@ test('正式 业务 preview 强制绑定响应审计，其他模式拒绝该输�
 
 test('CLI 参数错误返回 2，且不会加载 Vite 或创建服务', async () => {
   await assert.rejects(
-    promisify(execFile)(process.execPath, ['scripts/run-real-browser-server.mjs', 'build', '4174']),
-    (error) => error.code === 2 && /模式必须/u.test(error.stderr),
+    promisify(execFile)(process.execPath, ['scripts/run-real-browser-server.ts', 'build', '4174']),
+    (error) =>
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 2 &&
+      'stderr' in error &&
+      typeof error.stderr === 'string' &&
+      /模式必须/u.test(error.stderr),
   )
 })
 
-function fakeServer(events, mode) {
-  const httpServer = {
+function fakeHttpServer(events: ServerEvent[]) {
+  return {
     listening: true,
     address: () => ({ address: '127.0.0.1', family: 'IPv4', port: 4567 }),
-    close(callback) {
+    close(callback: () => void) {
       events.push('preview-close')
       this.listening = false
       callback()
     },
   }
-  return mode === 'dev'
-    ? {
-        httpServer,
-        async listen() {
-          events.push('dev-listen')
-        },
-        async close() {
-          events.push('dev-close')
-        },
-      }
-    : { httpServer }
 }
 
 test('preview 直接复用已有 dist，不调用 build；关闭顺序先代理后 Vite', async () => {
-  const events = []
+  const events: ServerEvent[] = []
   const responseAudit = { output: 'output', runId: 'run', scopeId: 'scope' }
-  const audit = { publish: async () => events.push('audit-publish') }
+  const unexpectedAudit = () => assert.fail('假代理不得处理审计响应')
+  const audit = {
+    classify: unexpectedAudit,
+    track: unexpectedAudit,
+    fail: unexpectedAudit,
+    publish: async () => events.push('audit-publish'),
+  }
   const server = await startRealBrowserServer(
     { mode: 'preview', port: 4174, endpoint, responseAudit },
     {
@@ -104,12 +107,17 @@ test('preview 直接复用已有 dist，不调用 build；关闭顺序先代理�
         createServer: async () => assert.fail('preview 不得启动开发服务'),
         preview: async (options) => {
           events.push(['preview', options])
-          return fakeServer(events, 'preview')
+          return { httpServer: fakeHttpServer(events) }
         },
       },
       startProxy: async (options) => {
         events.push(['proxy', options])
-        return { origin: 'http://127.0.0.1:4174', close: async () => events.push('proxy-close') }
+        return {
+          origin: 'http://127.0.0.1:4174',
+          async close() {
+            events.push('proxy-close')
+          },
+        }
       },
     },
   )
@@ -127,14 +135,22 @@ test('preview 直接复用已有 dist，不调用 build；关闭顺序先代理�
 })
 
 test('代理启动失败会关闭已启动 Vite，任务保持非零失败', async () => {
-  const events = []
+  const events: ServerEvent[] = []
   await assert.rejects(
     startRealBrowserServer(
       { mode: 'dev', port: 4174, endpoint },
       {
         viteApi: {
           preview: async () => assert.fail('dev 不得启动 preview'),
-          createServer: async () => fakeServer(events, 'dev'),
+          createServer: async () => ({
+            httpServer: fakeHttpServer(events),
+            async listen() {
+              events.push('dev-listen')
+            },
+            async close() {
+              events.push('dev-close')
+            },
+          }),
         },
         startProxy: async () => {
           throw new Error('proxy failed')

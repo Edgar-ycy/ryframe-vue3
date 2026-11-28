@@ -150,7 +150,7 @@ test('非法运行选项在创建产物和服务前失败', () => {
     ['fixture', 'unknown'],
     ['runId', 'UPPER'],
     ['runId', `a${'-a'.repeat(32)}`],
-  ]) {
+  ] as const) {
     assert.throws(() => validateRealBrowserEnvironment({ ...validEnvironment(), [name]: value }))
   }
   assert.throws(
@@ -166,9 +166,11 @@ test('非法运行选项在创建产物和服务前失败', () => {
 })
 
 test('任一登记、凭据引用、限流来源或账本路径缺失都会失败', () => {
-  for (const name of Object.keys(validEnvironment())) {
+  type Environment = ReturnType<typeof validEnvironment>
+  const keys = Object.keys(validEnvironment()) as (keyof Environment)[]
+  for (const name of keys) {
     if (name === 'baseURL') continue
-    const environment = validEnvironment()
+    const environment: Partial<Environment> = validEnvironment()
     delete environment[name]
     assert.throws(() => validateRealBrowserEnvironment(environment), /真实|缺少|必须/u, name)
   }
@@ -182,7 +184,7 @@ test('配置失真时不使用默认值或自动修正', () => {
     ['loginCapacity', 10001],
     ['loginBudgetState', 'relative/budget.json'],
     ['backendDir', `${resolve('backend')}\nother`],
-  ]) {
+  ] as const) {
     assert.throws(() => validateRealBrowserEnvironment({ ...validEnvironment(), [name]: value }))
   }
 })
@@ -243,7 +245,7 @@ test('Worker 双来源配置必须完整且固定位置、大小、摘要严格�
   ]) {
     assert.throws(
       () => validateRealBrowserEnvironment({ ...base, workerTool }),
-      (error) => !error.message.includes('PRIVATE-SENTINEL'),
+      (error) => error instanceof Error && !error.message.includes('PRIVATE-SENTINEL'),
     )
   }
 })

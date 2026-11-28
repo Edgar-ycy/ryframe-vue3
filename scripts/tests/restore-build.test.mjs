@@ -194,7 +194,7 @@ test('外部构建在写产物前拒绝错误 SHA、脏源码和已有收据', (
 
 test('实际配置在创建报告目录前拒绝非法环境与本地 preview 收据', (t) => {
   const configFile = fileURLToPath(new URL('../../playwright.real.config.ts', import.meta.url))
-  const helper = fileURLToPath(new URL('./real-preview-entry-fixture.mjs', import.meta.url))
+  const helper = fileURLToPath(new URL('./real-preview-entry-fixture.ts', import.meta.url))
   const local = fileURLToPath(new URL('../../.local-tests/node-unit/', import.meta.url))
   mkdirSync(local, { recursive: true })
   for (const scenario of [
@@ -255,7 +255,7 @@ test('实际配置在创建报告目录前拒绝非法环境与本地 preview �
       else {
         assert.equal(
           config.webServer.command,
-          `node scripts/run-real-browser-server.mjs ${scenario.serverMode} 5199`,
+          `node scripts/run-real-browser-server.ts ${scenario.serverMode} 5199`,
         )
         assert.equal(config.webServer.url, `${baseURL}/login`)
         assert.equal(config.webServer.reuseExistingServer, false)

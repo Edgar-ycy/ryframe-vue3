@@ -1,14 +1,21 @@
+import type { ExecFileSyncOptionsWithStringEncoding } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
-import { datasetDigest } from '../restore-dataset-record.ts'
+import { datasetDigest, type RestoreDatasetAuthorityRecord } from '../restore-dataset-record.ts'
 import {
   b0BuildSources,
   legacyB0FrontendBuild,
   restoreRuntimeFixture,
 } from './build-receipt-fixture.ts'
 
-const temporaryRoots = []
+type DatasetToolCall = {
+  program: string
+  args: string[]
+  settings: ExecFileSyncOptionsWithStringEncoding
+}
+
+const temporaryRoots: string[] = []
 test.afterEach(() => {
   for (const root of temporaryRoots.splice(0)) rmSync(root, { force: true, recursive: true })
 })
@@ -21,12 +28,12 @@ function temporaryRoot() {
   return root
 }
 
-function descriptor(filename) {
+function descriptor(filename: string) {
   const bytes = readFileSync(filename)
   return { path: filename, bytes: bytes.byteLength, sha256: datasetDigest(bytes) }
 }
 
-export function fixture(options = {}) {
+export function fixture(options: { failure?: string; authority?: unknown } = {}) {
   const directory = temporaryRoot()
   const value = restoreRuntimeFixture({
     directory,
@@ -65,15 +72,19 @@ export function fixture(options = {}) {
       frontend_url: value.runtime.endpoints.frontend,
     },
     execution_backend: value.paths.backendExecutionRoot,
-  }
-  const calls = []
-  const toolChecks = []
+  } satisfies RestoreDatasetAuthorityRecord
+  const calls: DatasetToolCall[] = []
+  const toolChecks: string[] = []
   const tool = {
     root: verifierRoot,
     executable: path.join(verifierRoot, 'registered-xtask'),
     verifyUnchanged: () => toolChecks.push('verify'),
   }
-  const execute = (program, args, settings) => {
+  const execute = (
+    program: string,
+    args: string[],
+    settings: ExecFileSyncOptionsWithStringEncoding,
+  ) => {
     toolChecks.push('execute')
     calls.push({ program, args, settings })
     if (options.failure) throw new Error(options.failure)

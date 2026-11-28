@@ -22,7 +22,7 @@ import {
 } from './restore-verification.mjs'
 import { bindWorkerTool } from './worker-tool.ts'
 import type { RealBrowserEnvironment } from './real-browser-environment.mjs'
-import type { realTestSelection, RestoreEvidenceDescriptor } from './restore-scenarios.mjs'
+import type { realTestSelection, RestoreEvidenceDescriptor } from './restore-scenarios.ts'
 import { proofPaths, publishProof } from './restore-reporter-publication.ts'
 
 type RestoreReporterOptions = {

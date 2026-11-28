@@ -47,7 +47,7 @@ const ports = new Map([
   ['@playwright/test', ['defineConfig', 'defineConfig']],
   ['./scripts/real-browser-environment.mjs', ['loadRealBrowserEnvironment', 'environment']],
   ['./scripts/restore-build.ts', ['verifyBuildReceipt', 'receipt']],
-  ['./scripts/restore-scenarios.mjs', ['realTestSelection', 'selection']],
+  ['./scripts/restore-scenarios.ts', ['realTestSelection', 'selection']],
 ])
 const configURL = pathToFileURL(configFile).href
 const sources = new Map()

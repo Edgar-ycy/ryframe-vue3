@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { realBrowserArtifactDirectories } from './scripts/real-browser-artifacts.ts'
 import { loadRealBrowserEnvironment } from './scripts/real-browser-environment.mjs'
 import { verifyBuildReceipt } from './scripts/restore-build.ts'
-import { realTestSelection } from './scripts/restore-scenarios.mjs'
+import { realTestSelection } from './scripts/restore-scenarios.ts'
 import { bindWorkerTool } from './scripts/worker-tool.ts'
 
 const root = process.cwd()

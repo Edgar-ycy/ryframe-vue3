@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { sha256 } from '../build-source-inventory.ts'
 import { requiredScenarios } from '../restore-proof.mjs'
-import { realTestSelection, restoreSpecs } from '../restore-scenarios.mjs'
+import { realTestSelection, restoreSpecs } from '../restore-scenarios.ts'
 import {
   b0BuildSources,
   legacyB0FrontendBuild,

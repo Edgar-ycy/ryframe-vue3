@@ -1,9 +1,61 @@
 import path from 'node:path'
 import { sha256 } from './build-source-inventory.ts'
-import { verifyRestoreDatasetAuthority } from './restore-dataset.mjs'
+import {
+  verifyRestoreDatasetAuthority,
+  type RestoreDatasetAuthorityRecord,
+} from './restore-dataset.mjs'
 import { restoreProofBindings } from './restore-proof.mjs'
 import { inspectRestoreRuntimeReceipt, restoreRuntimeBinding } from './restore-runtime-receipt.ts'
 import { evidenceDirectory, evidenceFile, verifiedCheckout } from './restore-verification.mjs'
+import type { BoundWorkerTool } from './worker-tool.ts'
+
+export interface RestoreBrowserEnvironment {
+  bindings: string
+  coordinatorDir: string
+  coordinatorSha: string
+  verifierDir: string
+  runnerSha: string
+  runtimeReceipt: string
+  targetPlan: string
+  verifierSha: string
+}
+
+export interface RestoreEvidenceDescriptor {
+  path: string
+  sha256: string
+}
+
+export interface RestoreLineageDescriptor extends RestoreEvidenceDescriptor {
+  bytes: number
+}
+
+interface RestoreSelection {
+  selection: { testIgnore: string[] } | { testMatch: string[] }
+  reporter:
+    | {
+        binding: RestoreEvidenceDescriptor
+        datasetLineage: RestoreLineageDescriptor
+        runnerRoot: string
+        runnerSha: string
+        runtime: RestoreEvidenceDescriptor
+        sourceGeneration: RestoreLineageDescriptor
+        target: RestoreEvidenceDescriptor
+        coordinatorRoot: string
+        coordinatorSha: string
+        verifierRoot: string
+        verifierSha: string
+        datasetAuthority: RestoreDatasetAuthorityRecord
+      }
+    | undefined
+  worker: RestoreDatasetAuthorityRecord | undefined
+}
+
+type VerifyDatasetAuthority = (input: Parameters<typeof verifyRestoreDatasetAuthority>[0]) => {
+  authority: RestoreDatasetAuthorityRecord
+  lineage: object
+}
+
+type EvidenceFile = ReturnType<typeof evidenceFile>
 
 export const restoreSpecs = [
   'full-stack',
@@ -15,7 +67,7 @@ export const restoreSpecs = [
   'restore-existing',
 ].map((name) => `**/${name}.spec.ts`)
 
-function verifyRestoreSpecs(root) {
+function verifyRestoreSpecs(root: string): void {
   const checkout = evidenceDirectory(root, '前端源码目录')
   for (const pattern of restoreSpecs) {
     const name = pattern.slice(3)
@@ -27,7 +79,7 @@ function verifyRestoreSpecs(root) {
   }
 }
 
-function restoreInputs(value) {
+function restoreInputs(value: RestoreBrowserEnvironment): RestoreBrowserEnvironment {
   const fields = [
     'bindings',
     'runtimeReceipt',
@@ -49,14 +101,14 @@ function restoreInputs(value) {
 }
 
 export function realTestSelection(
-  restore,
-  fixture,
-  baseURL,
-  tool,
+  restore: RestoreBrowserEnvironment | undefined,
+  fixture: string,
+  baseURL?: string,
+  tool?: BoundWorkerTool,
   root = process.cwd(),
-  checkout = verifiedCheckout,
-  datasetAuthority = verifyRestoreDatasetAuthority,
-) {
+  checkout: (directory: string, sha: string, label?: string) => string = verifiedCheckout,
+  datasetAuthority: VerifyDatasetAuthority = verifyRestoreDatasetAuthority,
+): RestoreSelection {
   if (restore === undefined) {
     return {
       selection: { testIgnore: ['**/restore-existing.spec.ts'] },
@@ -66,7 +118,13 @@ export function realTestSelection(
   }
   const inputs = restoreInputs(restore)
   if (fixture !== 'core') throw new Error('恢复业务证明必须使用完整 core 业务套件')
-  let binding, target, runtime, coordinatorRoot, verifierRoot, runnerRoot, authority
+  let binding: EvidenceFile
+  let target: EvidenceFile
+  let runtime: EvidenceFile
+  let coordinatorRoot: string
+  let verifierRoot: string
+  let runnerRoot: string
+  let authority: ReturnType<VerifyDatasetAuthority>
   try {
     binding = evidenceFile(inputs.bindings, '恢复绑定收据')
     target = evidenceFile(inputs.targetPlan, '恢复目标计划')
@@ -80,7 +138,8 @@ export function realTestSelection(
       record,
       manifest,
       targetPlanBytes: target.bytes,
-      frontendEndpoint: baseURL,
+      // 由运行收据绑定按原顺序校验前端地址，包括调用方传入的缺失值。
+      frontendEndpoint: baseURL!,
     })
     inspectRestoreRuntimeReceipt({ bytes: runtime.bytes, bindingsBytes: binding.bytes, expected })
     checkout(expected.roots.frontend, expected.authority.frontend_sha, '恢复产品前端源码')
@@ -90,7 +149,7 @@ export function realTestSelection(
       runtimeReceipt: runtime.path,
       targetPlan: target.path,
       backendRoot: coordinatorRoot,
-      frontendEndpoint: baseURL,
+      frontendEndpoint: expected.authority.frontend_endpoint,
       tool,
     })
   } catch (error) {

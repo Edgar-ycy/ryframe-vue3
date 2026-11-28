@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { sha256 } from '../build-source-inventory.ts'
+import { requiredScenarios } from '../restore-proof.ts'
+import { buildRestoreProof, fixture, type ProofFixture } from './restore-proof-fixture.ts'
+
+type ChangeFixture = (value: ProofFixture) => void
+type ChangeRun = (run: ProofFixture['runs'][number]) => void
+
+test('v3 运行收据必须绑定摘要、绝对路径、精确源码与完整进程集合', () => {
+  for (const change of [
+    (value) => {
+      value.runtime.digests.bindings = 'a'.repeat(64)
+    },
+    (value) => {
+      value.runtime.paths.bindings = 'bindings.json'
+    },
+    (value) => {
+      value.runtime.source.backup_source_sha = 'e'.repeat(40)
+    },
+    (value) => {
+      value.runtime.source.backend_product_sha = 'e'.repeat(40)
+    },
+    (value) => {
+      value.runtime.source.backend_execution_sha = 'e'.repeat(40)
+    },
+    (value) => {
+      value.runtime.source.frontend_sha = 'e'.repeat(40)
+    },
+    (value) => {
+      value.runtime.backend.sources.full.source.snapshot.clean = false
+    },
+    (value) => {
+      value.runtime.processes.api.receipt_path = 'api.json'
+    },
+    (value) => {
+      value.runtime.processes.worker.receipt_sha256 = 'invalid'
+    },
+    (value) => {
+      Reflect.set(value.runtime.backend.artifacts.api, 'bytes', '1')
+    },
+    (value) => {
+      value.runtime.frontend.files[0].path = '../index.html'
+    },
+    (value) => {
+      value.runtime.endpoints.frontend = 'http://localhost:4174'
+    },
+    (value) => {
+      Reflect.deleteProperty(value.runtime.processes, 'frontend')
+    },
+  ] satisfies ChangeFixture[]) {
+    const value = fixture()
+    change(value)
+    value.runtimeBytes = Buffer.from(JSON.stringify(value.runtime))
+    value.verifiedRuntimeDigest = sha256(value.runtimeBytes)
+    assert.throws(() => buildRestoreProof(value), /运行产物收据/u)
+  }
+})
+
+test('旧版本、字段缺失、未知字段与字段类型错误不能生成恢复证明', () => {
+  for (const change of [
+    (value) => {
+      value.runtime.format_version = 2
+    },
+    (value) => {
+      Reflect.deleteProperty(value.runtime.restore, 'data_verified_at')
+    },
+    (value) => {
+      Reflect.set(value.runtime.paths, 'runtime_dir', 7)
+    },
+    (value) => {
+      Reflect.set(value.runtime.processes.api.identity, 'pid', '101')
+    },
+    (value) => {
+      Reflect.set(value.runtime, 'backend', [])
+    },
+    (value) => {
+      Reflect.set(value.runtime.restore, 'unknown', true)
+    },
+    (value) => {
+      Reflect.set(value.runtime, 'unknown', true)
+    },
+  ] satisfies ChangeFixture[]) {
+    const value = fixture()
+    change(value)
+    value.runtimeBytes = Buffer.from(JSON.stringify(value.runtime))
+    value.verifiedRuntimeDigest = sha256(value.runtimeBytes)
+    assert.throws(() => buildRestoreProof(value), /运行产物收据/u)
+  }
+})
+
+test('失败、跳过、重跑和缺失场景不能生成成功恢复证明', () => {
+  for (const changed of [
+    [{ title: ['失败'], status: 'failed', retry: 0, scenarios: requiredScenarios }],
+    [{ title: ['跳过'], status: 'skipped', retry: 0, scenarios: requiredScenarios }],
+    [{ title: ['重跑'], status: 'passed', retry: 1, scenarios: requiredScenarios }],
+    [{ title: ['缺失'], status: 'passed', retry: 0, scenarios: ['login'] }],
+    [
+      {
+        title: ['缺失恢复数据'],
+        status: 'passed',
+        retry: 0,
+        scenarios: requiredScenarios.filter((name) => name !== 'restored-data'),
+      },
+    ],
+    [
+      {
+        title: ['重复'],
+        status: 'passed',
+        retry: 0,
+        scenarios: [...requiredScenarios, 'login'],
+      },
+    ],
+    [
+      {
+        title: ['未知'],
+        status: 'passed',
+        retry: 0,
+        scenarios: [...requiredScenarios, 'unknown'],
+      },
+    ],
+    [],
+  ]) {
+    const value = fixture()
+    value.runs = changed
+    assert.throws(() => buildRestoreProof(value))
+  }
+  const value = fixture()
+  value.status = 'timedout'
+  assert.throws(() => buildRestoreProof(value))
+})
+
+test('测试 sidecar 的每个 run 必须使用后端接受的严格字段', () => {
+  for (const change of [
+    (run) => {
+      Reflect.deleteProperty(run, 'title')
+    },
+    (run) => {
+      run.title = []
+    },
+    (run) => {
+      run.title = [' ']
+    },
+    (run) => {
+      Reflect.set(run, 'scenarios', [null, ...requiredScenarios.slice(1)])
+    },
+    (run) => {
+      Reflect.set(run, 'unknown', true)
+    },
+  ] satisfies ChangeRun[]) {
+    const value = fixture()
+    change(value.runs[0])
+    assert.throws(() => buildRestoreProof(value))
+  }
+})
+
+test('旧备份、不匹配计划与非单调时间被拒绝', () => {
+  for (const change of [
+    (value) => {
+      value.started = 0
+    },
+    (value) => {
+      value.completed = 1000
+    },
+    (value) => {
+      value.bindings.manifest.id = 'old'
+      value.bindingsBytes = Buffer.from(JSON.stringify(value.bindings))
+    },
+    (value) => {
+      value.bindings.record.status = 'running'
+      value.bindingsBytes = Buffer.from(JSON.stringify(value.bindings))
+    },
+    (value) => {
+      value.bindings.record.plan_hash = 'a'.repeat(64)
+      value.bindingsBytes = Buffer.from(JSON.stringify(value.bindings))
+    },
+    (value) => {
+      value.bindings.record.data_verified_at = '2026-01-01T00:00:00'
+      value.bindingsBytes = Buffer.from(JSON.stringify(value.bindings))
+    },
+    (value) => {
+      value.bindings.record.plan.databases.push({
+        ...value.bindings.record.plan.databases[0],
+        source_key: 'another',
+      })
+      value.bindings.record.plan_hash = sha256(
+        Buffer.from(JSON.stringify(value.bindings.record.plan)),
+      )
+      value.bindingsBytes = Buffer.from(JSON.stringify(value.bindings))
+    },
+  ] satisfies ChangeFixture[]) {
+    const value = fixture()
+    change(value)
+    assert.throws(() => buildRestoreProof(value))
+  }
+})

@@ -1,14 +1,23 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import {
   parseSyncArguments,
   readPinnedSource,
   runSync,
   syncMetadata,
 } from '../sync-api-contract.ts'
-import { fixture } from './application-config-fixture.mjs'
+
+// 配置夹具仍由既有 JavaScript 测试共用，只声明本用例使用的形状。
+const {
+  fixture,
+}: {
+  fixture: (context: TestContext) => {
+    root: string
+    write: (name: string, value: unknown) => void
+  }
+} = await import(new URL('./application-config-fixture.mjs', import.meta.url).href)
 
 const source = fs.readFileSync(new URL('../../openapi/openapi.json', import.meta.url))
 const metadata = { backend_repository: 'owner/backend', backend_commit: 'a'.repeat(40) }
@@ -63,7 +72,7 @@ test('文件配置和 CLI 同源，默认预览不写，显式写入才替换正
   write('config/tools.json', {
     api_contract: { ...metadata, backend_worktree: path.resolve('后端') },
   })
-  const readSource = async (selected, worktree) => {
+  const readSource: NonNullable<Parameters<typeof runSync>[2]> = async (selected, worktree) => {
     assert.equal(selected.backend_commit, metadata.backend_commit)
     assert.equal(worktree, path.resolve('后端'))
     return source
@@ -74,11 +83,11 @@ test('文件配置和 CLI 同源，默认预览不写，显式写入才替换正
   assert.deepEqual(fs.readFileSync(path.join(root, 'config/tools.json')), original)
   await runSync(parseSyncArguments(['--write']), root, readSource)
   assert.equal(
-    JSON.parse(fs.readFileSync(path.join(root, 'openapi/source.json'))).backend_commit,
+    JSON.parse(fs.readFileSync(path.join(root, 'openapi/source.json'), 'utf8')).backend_commit,
     metadata.backend_commit,
   )
   await runSync(parseSyncArguments(['--verify-upstream']), root, readSource)
-  const changed = JSON.parse(source)
+  const changed = JSON.parse(source.toString())
   changed.info.description = 'Different upstream description'
   await assert.rejects(
     runSync(parseSyncArguments(['--verify-upstream']), root, async () =>
@@ -126,6 +135,7 @@ test('旧环境不会补齐缺失元数据，错误配置不回显私密值', as
   write('config/tools.json', { api_contract: { ...metadata, password: 'PRIVATE-SENTINEL' } })
   await assert.rejects(
     runSync(parseSyncArguments([]), root),
-    (error) => /字段无效/u.test(error.message) && !error.message.includes('PRIVATE-SENTINEL'),
+    (error: Error) =>
+      /字段无效/u.test(error.message) && !error.message.includes('PRIVATE-SENTINEL'),
   )
 })

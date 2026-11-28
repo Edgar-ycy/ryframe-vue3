@@ -8,8 +8,21 @@ import { toolProcessEnvironment } from './tool-inputs.ts'
 const sizeCheck = fileURLToPath(new URL('./devex-source-size.ts', import.meta.url))
 const takesValue = new Set(['--root', '--arm', '--cache-root', '--pnpm-cache-dir'])
 
-export function parseDevexFastArguments(argv) {
-  const options = new Map()
+type MeasurementArm = 'b0' | 'b1'
+type Git = (...args: string[]) => string
+
+interface PlanInputs {
+  root: string
+  arm: MeasurementArm
+  cacheRoot: string
+}
+
+type FastTask = { id: string; covers: string[] } & ({ node: string[] } | { pnpm: string[] })
+
+export function parseDevexFastArguments(
+  argv: string[],
+): PlanInputs & { pnpmCache?: string; plan: boolean } {
+  const options = new Map<string, string | true>()
   for (let index = 0; index < argv.length; index += 1) {
     const name = argv[index]
     if (options.has(name)) throw new Error(`重复参数 ${name}`)
@@ -47,17 +60,19 @@ export function parseDevexFastArguments(argv) {
   }
 }
 
-function absoluteOption(options, name) {
+function absoluteOption(options: ReadonlyMap<string, string | true>, name: string): string {
   const value = options.get(name)
-  if (!value || !path.isAbsolute(value)) throw new Error(`DevEx ${name} 须使用绝对路径`)
+  if (typeof value !== 'string' || !path.isAbsolute(value)) {
+    throw new Error(`DevEx ${name} 须使用绝对路径`)
+  }
   return path.resolve(value)
 }
 
-function devexEntries(root, arm) {
+function devexEntries(root: string, arm: MeasurementArm) {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('GIT_')),
   )
-  const git = (...args) =>
+  const git: Git = (...args) =>
     execFileSync('git', ['--no-optional-locks', '--no-replace-objects', '-C', root, ...args], {
       encoding: 'utf8',
       env,
@@ -79,7 +94,7 @@ function devexEntries(root, arm) {
   }
 }
 
-function trackedEntry(git, root, arm, base, label) {
+function trackedEntry(git: Git, root: string, arm: MeasurementArm, base: string, label: string) {
   const frozen = `${base}.mjs`
   const current = `${base}.ts`
   // 两代源码各自使用 Git HEAD 登记的入口。B0 固定使用原入口。
@@ -109,9 +124,13 @@ function trackedEntry(git, root, arm, base, label) {
   return entry
 }
 
-export function devexFastTasks({ root, arm, cacheRoot }) {
+export function devexFastTasks({ root, arm, cacheRoot }: PlanInputs): FastTask[] {
   const entries = devexEntries(root, arm)
-  const cache = (name) => ['--cache', '--cache-location', path.join(cacheRoot, name, 'cache')]
+  const cache = (name: string) => [
+    '--cache',
+    '--cache-location',
+    path.join(cacheRoot, name, 'cache'),
+  ]
   return [
     {
       id: 'format',
@@ -175,14 +194,14 @@ export function devexFastTasks({ root, arm, cacheRoot }) {
   ]
 }
 
-async function ensureCache(root, destination) {
+async function ensureCache(root: string, destination: string) {
   let directory = root
   for (const component of path.relative(root, destination).split(path.sep)) {
     directory = path.join(directory, component)
     try {
       await mkdir(directory)
     } catch (error) {
-      if (error.code !== 'EEXIST') throw error
+      if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
     }
     const state = await lstat(directory)
     if (!state.isDirectory() || state.isSymbolicLink()) {
@@ -191,16 +210,19 @@ async function ensureCache(root, destination) {
   }
 }
 
-function runTask(task, { root, pnpmCache }) {
+function runTask(task: FastTask, { root, pnpmCache }: { root: string; pnpmCache?: string }) {
   const windows = process.platform === 'win32'
   const corepack = path.join(
     path.dirname(process.execPath),
     'node_modules/corepack/dist/corepack.js',
   )
-  const command = windows || task.node ? process.execPath : 'corepack'
+  const command = windows || 'node' in task ? process.execPath : 'corepack'
   const pnpmArguments = pnpmCache ? [`--config.cacheDir=${pnpmCache}`] : []
-  const args = task.node ?? [...(windows ? [corepack] : []), 'pnpm', ...pnpmArguments, ...task.pnpm]
-  return new Promise((resolve, reject) => {
+  const args =
+    'node' in task
+      ? task.node
+      : [...(windows ? [corepack] : []), 'pnpm', ...pnpmArguments, ...task.pnpm]
+  return new Promise<void>((resolve, reject) => {
     const child = spawn(command, args, {
       cwd: root,
       env: { ...toolProcessEnvironment(), FORCE_COLOR: '0', NO_COLOR: '1' },
@@ -215,7 +237,7 @@ function runTask(task, { root, pnpmCache }) {
   })
 }
 
-async function main(args) {
+async function main(args: string[]) {
   const options = parseDevexFastArguments(args)
   const tasks = devexFastTasks(options)
   if (options.plan) {
@@ -226,9 +248,11 @@ async function main(args) {
     await ensureCache(options.root, path.join(options.cacheRoot, name))
   }
   const results = await Promise.allSettled(tasks.map((task) => runTask(task, options)))
-  const failures = results.flatMap((result, index) =>
-    result.status === 'rejected' ? [`${tasks[index].id} ${result.reason.message}`] : [],
-  )
+  const failures = results.flatMap((result, index) => {
+    if (result.status !== 'rejected') return []
+    const error: unknown = result.reason
+    return [`${tasks[index].id} ${error instanceof Error ? error.message : String(error)}`]
+  })
   if (failures.length > 0) throw new Error(failures.join('\n'))
 }
 
@@ -236,7 +260,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   try {
     await main(process.argv.slice(2))
   } catch (error) {
-    console.error(error.message)
+    console.error(error instanceof Error ? error.message : String(error))
     process.exitCode = 1
   }
 }

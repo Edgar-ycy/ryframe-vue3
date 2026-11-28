@@ -19,7 +19,7 @@ interface DevexFastRunner {
   parseDevexFastArguments(args: string[]): { plan: boolean }
 }
 
-const runnerUrl = new URL('../devex-fast.mjs', import.meta.url)
+const runnerUrl = new URL('../devex-fast.ts', import.meta.url)
 const runner: unknown = await import(runnerUrl.href)
 const { devexFastTasks, parseDevexFastArguments } = runner as DevexFastRunner
 

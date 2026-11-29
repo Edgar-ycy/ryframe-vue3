@@ -19,7 +19,7 @@
     <el-skeleton v-else-if="loading && !trends" :rows="4" animated />
     <el-empty v-else-if="trends && !hasData()" :description="t('monitor.overview.noTrendData')" />
     <EChartContainer
-      v-else
+      v-else-if="trends"
       ref="chart"
       :chart-label="t('monitor.overview.chartAriaActivity')"
       min-height="280px"

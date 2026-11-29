@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Create the homepage tenant activity chart after data arrives to avoid initializing an empty chart when the first request is canceled on departure.
+
 - Fix trend range changes on the operations overview. The selected range loads immediately while an older request is still pending, and stale results cannot overwrite the current charts.
 
 - Fix loading when returning to the operations overview. The page retries missing snapshot or trend data after an interrupted first load and keeps displaying data that already loaded.

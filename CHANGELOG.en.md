@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Fix trend range changes on the operations overview. The selected range loads immediately while an older request is still pending, and stale results cannot overwrite the current charts.
+
 - Fix loading when returning to the operations overview. The page retries missing snapshot or trend data after an interrupted first load and keeps displaying data that already loaded.
 
 - Fix homepage tenant activity loading. Returning to the homepage retries a first request that was canceled on departure and reuses trend data already loaded.

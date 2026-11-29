@@ -235,6 +235,14 @@ const jobsChart = ref<ChartHandle>()
 const activityChart = ref<ChartHandle>()
 const scheduleChart = ref<ChartHandle>()
 const accessChart = ref<ChartHandle>()
+let trendsRequest = 0
+
+function captureTrendsRequest(): () => boolean {
+  const request = trendsRequest
+  const selectedRange = range.value
+  const isActive = captureActivity()
+  return () => isActive() && request === trendsRequest && selectedRange === range.value
+}
 
 async function loadSnapshot(force: boolean): Promise<void> {
   const isCurrent = captureActivity()
@@ -254,13 +262,16 @@ async function loadSnapshot(force: boolean): Promise<void> {
   }
 }
 
-async function loadTrends(force: boolean): Promise<void> {
-  const isCurrent = captureActivity()
-  if (!isCurrent() || !userStore.tenantId || trendsLoading.value) return
+async function loadTrends(force: boolean, replace = false): Promise<void> {
+  const isActive = captureActivity()
+  if (!isActive() || !userStore.tenantId || (trendsLoading.value && !replace)) return
+  const selectedRange = range.value
+  trendsRequest++
+  const isCurrent = captureTrendsRequest()
   trendsLoading.value = true
   trendsError.value = ''
   try {
-    const result = await fetchOverviewTrends(range.value, force)
+    const result = await fetchOverviewTrends(selectedRange, force)
     if (!isCurrent()) return
     trends.value = result
     await nextTick()
@@ -275,6 +286,7 @@ async function loadTrends(force: boolean): Promise<void> {
 const { captureActivity, scheduleRefresh } = useOverviewRefreshSchedule({
   loadSnapshot,
   loadTrends,
+  captureTrendsRequest,
   snapshotReady: () => snapshot.value !== undefined,
   trendsReady: () => trends.value !== undefined,
   onResume: renderCharts,
@@ -288,14 +300,19 @@ const { captureActivity, scheduleRefresh } = useOverviewRefreshSchedule({
 async function manualRefresh(): Promise<void> {
   const isCurrent = captureActivity()
   if (!isCurrent() || snapshotLoading.value || trendsLoading.value) return
-  await Promise.all([loadSnapshot(true), loadTrends(true)])
-  if (isCurrent()) scheduleRefresh()
+  const completion = Promise.all([loadSnapshot(true), loadTrends(true)])
+  const isTrendsCurrent = captureTrendsRequest()
+  await completion
+  if (isTrendsCurrent()) scheduleRefresh()
 }
 
 function handleRangeChange(): void {
-  const isCurrent = captureActivity()
+  const isActive = captureActivity()
+  if (!isActive()) return
   trends.value = undefined
-  void loadTrends(true).then(() => {
+  const completion = loadTrends(true, true)
+  const isCurrent = captureTrendsRequest()
+  void completion.then(() => {
     if (isCurrent()) scheduleRefresh()
   })
 }

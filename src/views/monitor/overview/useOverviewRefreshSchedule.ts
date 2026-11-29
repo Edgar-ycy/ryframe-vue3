@@ -3,6 +3,7 @@ import { onActivated, onDeactivated, onMounted, onUnmounted } from 'vue'
 interface OverviewRefreshScheduleOptions {
   loadSnapshot: (force: boolean) => Promise<void>
   loadTrends: (force: boolean) => Promise<void>
+  captureTrendsRequest: () => () => boolean
   snapshotReady: () => boolean
   trendsReady: () => boolean
   onResume: () => void
@@ -14,11 +15,18 @@ export function useOverviewRefreshSchedule(options: OverviewRefreshScheduleOptio
   let trendsTimer: number | undefined
   let active = false
   let generation = 0
+  let scheduleSequence = 0
   let cancellation = Promise.resolve()
 
   function captureActivity(): () => boolean {
     const current = generation
     return () => active && generation === current
+  }
+
+  function captureSchedule(): () => boolean {
+    const current = scheduleSequence
+    const isActive = captureActivity()
+    return () => isActive() && current === scheduleSequence
   }
 
   function clearTimers(): void {
@@ -43,15 +51,18 @@ export function useOverviewRefreshSchedule(options: OverviewRefreshScheduleOptio
     trendsTimer = window.setTimeout(async () => {
       if (!isCurrent()) return
       trendsTimer = undefined
-      await options.loadTrends(true)
-      scheduleTrendRefresh(isCurrent)
+      const completion = options.loadTrends(true)
+      const isTrendsCurrent = options.captureTrendsRequest()
+      await completion
+      if (isTrendsCurrent()) scheduleTrendRefresh(isCurrent)
     }, 5 * 60_000)
   }
 
   function scheduleRefresh(): void {
+    scheduleSequence++
     clearTimers()
     if (!active) return
-    const isCurrent = captureActivity()
+    const isCurrent = captureSchedule()
     scheduleSnapshotRefresh(isCurrent)
     scheduleTrendRefresh(isCurrent)
   }
@@ -64,11 +75,14 @@ export function useOverviewRefreshSchedule(options: OverviewRefreshScheduleOptio
     await cancellation
     if (!isCurrent()) return
     options.onResume()
-    await Promise.all([
+    const completion = Promise.all([
       options.snapshotReady() ? undefined : options.loadSnapshot(false),
       options.trendsReady() ? undefined : options.loadTrends(false),
     ])
-    if (isCurrent()) scheduleRefresh()
+    const isTrendsCurrent = options.captureTrendsRequest()
+    const isScheduled = captureSchedule()
+    await completion
+    if (isTrendsCurrent() && isScheduled()) scheduleRefresh()
   }
 
   function stop(): void {

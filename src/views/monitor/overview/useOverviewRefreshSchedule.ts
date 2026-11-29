@@ -3,15 +3,23 @@ import { onActivated, onDeactivated, onMounted, onUnmounted } from 'vue'
 interface OverviewRefreshScheduleOptions {
   loadSnapshot: (force: boolean) => Promise<void>
   loadTrends: (force: boolean) => Promise<void>
+  snapshotReady: () => boolean
+  trendsReady: () => boolean
   onResume: () => void
-  onStop: () => void
+  onStop: () => Promise<void>
 }
 
 export function useOverviewRefreshSchedule(options: OverviewRefreshScheduleOptions) {
   let snapshotTimer: number | undefined
   let trendsTimer: number | undefined
-  let initialized = false
-  let active = true
+  let active = false
+  let generation = 0
+  let cancellation = Promise.resolve()
+
+  function captureActivity(): () => boolean {
+    const current = generation
+    return () => active && generation === current
+  }
 
   function clearTimers(): void {
     if (snapshotTimer !== undefined) window.clearTimeout(snapshotTimer)
@@ -20,48 +28,55 @@ export function useOverviewRefreshSchedule(options: OverviewRefreshScheduleOptio
     trendsTimer = undefined
   }
 
-  function scheduleSnapshotRefresh(): void {
-    if (!active) return
+  function scheduleSnapshotRefresh(isCurrent: () => boolean): void {
+    if (!isCurrent()) return
     snapshotTimer = window.setTimeout(async () => {
+      if (!isCurrent()) return
       snapshotTimer = undefined
       await options.loadSnapshot(true)
-      scheduleSnapshotRefresh()
+      scheduleSnapshotRefresh(isCurrent)
     }, 30_000)
   }
 
-  function scheduleTrendRefresh(): void {
-    if (!active) return
+  function scheduleTrendRefresh(isCurrent: () => boolean): void {
+    if (!isCurrent()) return
     trendsTimer = window.setTimeout(async () => {
+      if (!isCurrent()) return
       trendsTimer = undefined
       await options.loadTrends(true)
-      scheduleTrendRefresh()
+      scheduleTrendRefresh(isCurrent)
     }, 5 * 60_000)
   }
 
   function scheduleRefresh(): void {
     clearTimers()
     if (!active) return
-    scheduleSnapshotRefresh()
-    scheduleTrendRefresh()
+    const isCurrent = captureActivity()
+    scheduleSnapshotRefresh(isCurrent)
+    scheduleTrendRefresh(isCurrent)
   }
 
-  function start(): void {
+  async function start(): Promise<void> {
+    if (active) return
     active = true
-    if (!initialized) {
-      initialized = true
-      void Promise.all([options.loadSnapshot(false), options.loadTrends(false)]).then(
-        scheduleRefresh,
-      )
-      return
-    }
+    generation++
+    const isCurrent = captureActivity()
+    await cancellation
+    if (!isCurrent()) return
     options.onResume()
-    scheduleRefresh()
+    await Promise.all([
+      options.snapshotReady() ? undefined : options.loadSnapshot(false),
+      options.trendsReady() ? undefined : options.loadTrends(false),
+    ])
+    if (isCurrent()) scheduleRefresh()
   }
 
   function stop(): void {
+    if (!active) return
     active = false
+    generation++
     clearTimers()
-    options.onStop()
+    cancellation = Promise.allSettled([cancellation, options.onStop()]).then(() => undefined)
   }
 
   onMounted(start)
@@ -69,5 +84,5 @@ export function useOverviewRefreshSchedule(options: OverviewRefreshScheduleOptio
   onDeactivated(stop)
   onUnmounted(stop)
 
-  return { scheduleRefresh }
+  return { captureActivity, scheduleRefresh }
 }

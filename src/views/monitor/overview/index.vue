@@ -237,53 +237,67 @@ const scheduleChart = ref<ChartHandle>()
 const accessChart = ref<ChartHandle>()
 
 async function loadSnapshot(force: boolean): Promise<void> {
-  if (!userStore.tenantId || snapshotLoading.value) return
+  const isCurrent = captureActivity()
+  if (!isCurrent() || !userStore.tenantId || snapshotLoading.value) return
   snapshotLoading.value = true
   snapshotError.value = ''
   try {
-    snapshot.value = await fetchOverviewSnapshot(force)
+    const result = await fetchOverviewSnapshot(force)
+    if (!isCurrent()) return
+    snapshot.value = result
     await nextTick()
-    renderCharts()
+    if (isCurrent()) renderCharts()
   } catch (error) {
-    snapshotError.value = error instanceof Error ? error.message : String(error)
+    if (isCurrent()) snapshotError.value = error instanceof Error ? error.message : String(error)
   } finally {
-    snapshotLoading.value = false
+    if (isCurrent()) snapshotLoading.value = false
   }
 }
 
 async function loadTrends(force: boolean): Promise<void> {
-  if (!userStore.tenantId || trendsLoading.value) return
+  const isCurrent = captureActivity()
+  if (!isCurrent() || !userStore.tenantId || trendsLoading.value) return
   trendsLoading.value = true
   trendsError.value = ''
   try {
-    trends.value = await fetchOverviewTrends(range.value, force)
+    const result = await fetchOverviewTrends(range.value, force)
+    if (!isCurrent()) return
+    trends.value = result
     await nextTick()
-    renderTrendCharts()
+    if (isCurrent()) renderTrendCharts()
   } catch (error) {
-    trendsError.value = error instanceof Error ? error.message : String(error)
+    if (isCurrent()) trendsError.value = error instanceof Error ? error.message : String(error)
   } finally {
-    trendsLoading.value = false
+    if (isCurrent()) trendsLoading.value = false
   }
 }
 
-const { scheduleRefresh } = useOverviewRefreshSchedule({
+const { captureActivity, scheduleRefresh } = useOverviewRefreshSchedule({
   loadSnapshot,
   loadTrends,
+  snapshotReady: () => snapshot.value !== undefined,
+  trendsReady: () => trends.value !== undefined,
   onResume: renderCharts,
   onStop: () => {
-    void cancelOverviewRequests()
+    snapshotLoading.value = false
+    trendsLoading.value = false
+    return cancelOverviewRequests()
   },
 })
 
 async function manualRefresh(): Promise<void> {
-  if (snapshotLoading.value || trendsLoading.value) return
+  const isCurrent = captureActivity()
+  if (!isCurrent() || snapshotLoading.value || trendsLoading.value) return
   await Promise.all([loadSnapshot(true), loadTrends(true)])
-  scheduleRefresh()
+  if (isCurrent()) scheduleRefresh()
 }
 
 function handleRangeChange(): void {
+  const isCurrent = captureActivity()
   trends.value = undefined
-  void loadTrends(true).then(scheduleRefresh)
+  void loadTrends(true).then(() => {
+    if (isCurrent()) scheduleRefresh()
+  })
 }
 
 function chartTheme() {

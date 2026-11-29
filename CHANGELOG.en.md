@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Fix loading when returning to the operations overview. The page retries missing snapshot or trend data after an interrupted first load and keeps displaying data that already loaded.
+
 - Fix homepage tenant activity loading. Returning to the homepage retries a first request that was canceled on departure and reuses trend data already loaded.
 
 - Frontend build source inventory, source domains, and receipt validation use TypeScript and preserve the existing Git snapshots, file digests, and receipt format.

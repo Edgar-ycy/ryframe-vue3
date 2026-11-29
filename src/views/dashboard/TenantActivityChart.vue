@@ -56,8 +56,9 @@ const loading = ref(false)
 const error = ref('')
 const chart = ref<ChartHandle>()
 let timer: number | undefined
-let initialized = false
-let active = true
+let activityGeneration = 0
+let activeGeneration: number | undefined
+let cancellation: Promise<void> | undefined
 
 onMounted(start)
 onActivated(start)
@@ -65,20 +66,29 @@ onDeactivated(stop)
 onUnmounted(stop)
 
 function start(): void {
-  active = true
-  if (!initialized) {
-    initialized = true
-    void load(false).then(scheduleRefresh)
+  if (activeGeneration !== undefined) return
+  const generation = ++activityGeneration
+  activeGeneration = generation
+  if (!trends.value) {
+    void resume(generation)
     return
   }
   renderChart()
-  scheduleRefresh()
+  scheduleRefresh(generation)
+}
+
+async function resume(generation: number): Promise<void> {
+  await cancellation
+  await load(generation, false)
+  scheduleRefresh(generation)
 }
 
 function stop(): void {
-  active = false
+  if (activeGeneration === undefined) return
+  activeGeneration = undefined
   clearTimer()
-  void cancelOverviewTrendRequests()
+  if (loading.value) cancellation = cancelOverviewTrendRequests().catch(() => undefined)
+  loading.value = false
 }
 
 function clearTimer(): void {
@@ -86,28 +96,33 @@ function clearTimer(): void {
   timer = undefined
 }
 
-function scheduleRefresh(): void {
+function scheduleRefresh(generation: number): void {
+  if (activeGeneration !== generation) return
   clearTimer()
-  if (!active) return
   timer = window.setTimeout(async () => {
+    if (activeGeneration !== generation) return
     timer = undefined
-    await load(true)
-    scheduleRefresh()
+    await load(generation, true)
+    scheduleRefresh(generation)
   }, 5 * 60_000)
 }
 
-async function load(force: boolean): Promise<void> {
-  if (!userStore.tenantId || loading.value) return
+async function load(generation: number, force: boolean): Promise<void> {
+  if (activeGeneration !== generation || !userStore.tenantId || loading.value) return
   loading.value = true
   error.value = ''
   try {
-    trends.value = await fetchOverviewTrends('24h', force)
+    const result = await fetchOverviewTrends('24h', force)
+    if (activeGeneration !== generation) return
+    trends.value = result
     await nextTick()
-    renderChart()
+    if (activeGeneration === generation) renderChart()
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : String(reason)
+    if (activeGeneration === generation) {
+      error.value = reason instanceof Error ? reason.message : String(reason)
+    }
   } finally {
-    loading.value = false
+    if (activeGeneration === generation) loading.value = false
   }
 }
 

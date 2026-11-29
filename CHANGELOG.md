@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 修复首页租户活动趋势的加载。首次查询离页后被取消时，返回首页会立即补查，已加载的趋势继续使用缓存。
+
 - 前端构建来源盘点、分域和收据校验改用 TypeScript，沿用原 Git 快照、文件摘要及来源收据格式。
 
 - ESLint、Stylelint 和 Prettier 配置改用 TypeScript，工具类型检查覆盖这三份配置。

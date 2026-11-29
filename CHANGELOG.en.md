@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Fix homepage tenant activity loading. Returning to the homepage retries a first request that was canceled on departure and reuses trend data already loaded.
+
 - Frontend build source inventory, source domains, and receipt validation use TypeScript and preserve the existing Git snapshots, file digests, and receipt format.
 
 - ESLint, Stylelint, and Prettier use TypeScript configuration files covered by the tooling type check.

@@ -1,4 +1,7 @@
-import { ElMessageBox, type ElMessageBoxOptions } from 'element-plus'
+import {
+  ElMessageBox,
+  type ElMessageBoxOptions,
+} from 'element-plus/es/components/message-box/index'
 
 export function isConfirmationCancellation(error: unknown): boolean {
   return error === 'cancel' || error === 'close'

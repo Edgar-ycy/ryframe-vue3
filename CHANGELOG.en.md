@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Load the confirmation dialog from the Element Plus Message Box entry point to reduce the modules it loads.
+
 - Create the homepage tenant activity chart after data arrives to avoid initializing an empty chart when the first request is canceled on departure.
 
 - Fix trend range changes on the operations overview. The selected range loads immediately while an older request is still pending, and stale results cannot overwrite the current charts.

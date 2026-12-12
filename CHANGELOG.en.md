@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [v1.0.0]
+
+- Align the frontend version and OpenAPI contract with RyFrame 1.0.0.
+
 - Frontend contract validation explains how to restore the formal contract from a verified backend commit when it finds a stale candidate marker.
 
 - Create the homepage tenant activity chart after data arrives to avoid initializing an empty chart when the first request is canceled on departure.

@@ -10,7 +10,7 @@ In the RyFrame Vue 3 frontend, administrators can manage users, grant roles acce
 
 ## Install and run
 
-The `0.x` frontend requires matching backend contracts. Development releases may change APIs, configuration and database schemas. Use a fresh isolated database to try the project.
+Use the `v1.0.0` frontend with the matching RyFrame backend version. If you used a `0.x` development release, keep the original database and initialize a fresh, isolated database for the stable version.
 
 First install the Node.js version specified by `.node-version` and ensure Corepack is available. If Corepack is missing, follow the [official Corepack installation instructions](https://github.com/nodejs/corepack#how-to-install). From the frontend repository root, run the version checks below: Node.js must match `.node-version`, and pnpm must match the version pinned by `package.json#packageManager`. Then use Corepack to install locked dependencies and start the development server.
 

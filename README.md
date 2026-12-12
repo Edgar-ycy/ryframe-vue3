@@ -10,7 +10,7 @@ RyFrame 的 Vue 3 管理端让管理员在同一界面管理用户、为角色�
 
 ## 安装与运行
 
-当前 `0.x` 管理端需与配套的后端契约一起使用。开发版接口、配置和数据库结构可能变化，请用全新隔离数据库试用。
+请将 `v1.0.0` 管理端与同版本的 RyFrame 后端配套使用。如果此前使用 `0.x` 开发版，请保留原数据库，并为稳定版初始化全新的隔离数据库。
 
 先安装 `.node-version` 指定的 Node.js，并确认 Corepack 可用；缺少 Corepack 时按 [Corepack 官方安装说明](https://github.com/nodejs/corepack#how-to-install)安装。进入前端仓库根目录后，先运行下列版本核对命令：Node.js 应与 `.node-version` 一致，pnpm 应与 `package.json#packageManager` 固定版本一致。随后通过 Corepack 安装锁定依赖并启动开发服务器。
 

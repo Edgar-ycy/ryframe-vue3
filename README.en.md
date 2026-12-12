@@ -180,6 +180,8 @@ node scripts/sync-api-contract.ts --verify-upstream --backend-worktree D:/projec
 
 The same source can be stored in the tool file's `api_contract` object: `backend_repository`, `backend_commit`, `backend_worktree`, and `openapi_path`. Explicit CLI values take precedence. Verification modes reject source replacement and `--write`; upstream verification always uses formal `openapi/source.json` provenance. Missing pinned sources, unreadable Git objects, and mismatched upstream content fail without falling back to branches or working files.
 
+If local validation reports that the candidate marker disagrees with the contract or its formal source, review and preserve any candidate changes you still need. To restore the formal contract, use the synchronization command above with the verified backend commit. Preview the change, then add `--write`. Successful formal synchronization removes the old marker. Run local and upstream verification again afterward.
+
 After changing backend DTOs or endpoints, run this from the backend repository root:
 
 ```powershell

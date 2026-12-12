@@ -183,6 +183,8 @@ node scripts/sync-api-contract.ts --verify-upstream --backend-worktree D:/projec
 
 同样的来源可写入工具文件的 `api_contract` 对象：`backend_repository`、`backend_commit`、`backend_worktree`、`openapi_path`；显式 CLI 值优先。校验模式不接受来源替换或 `--write`，上游核验始终使用正式 `openapi/source.json` 的来源。缺少固定来源、Git 对象不可读或上游正文不一致时失败，不回退到分支或工作区文件。
 
+本地校验若报告候选标记与契约或正式来源不一致，请先确认并保留仍需使用的候选内容。要恢复正式契约，用上面的同步命令指定已确认的后端提交，先预览，再加 `--write`。正式同步成功后会移除旧候选标记，此时可再次运行本地和上游校验。
+
 后端 DTO 或接口变化后，在后端仓库根目录运行：
 
 ```powershell

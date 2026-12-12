@@ -35,6 +35,9 @@ type LocalContractState = {
 export const candidateMarkerRelativePath = 'openapi/candidate.json'
 export const defaultOpenApiPath = 'openapi/openapi.json'
 
+const restoreFormalContract =
+  '若要恢复正式契约，请先确认来源，再用 scripts/sync-api-contract.ts 指定完整后端提交 SHA 预览并显式加 --write 同步。'
+
 const sha256Pattern = /^[0-9a-f]{64}$/iu
 const commitPattern = /^[0-9a-f]{40}$/iu
 const repositoryPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u
@@ -257,13 +260,17 @@ export async function verifyLocalContractState(root: string): Promise<LocalContr
       throw new Error('openapi/candidate.json 必须使用规范 UTF-8 JSON 格式')
     }
     if (marker.candidate_sha256 !== sha256(openapiBytes)) {
-      throw new Error('openapi/candidate.json 的候选摘要与 openapi/openapi.json 不一致')
+      throw new Error(
+        `openapi/candidate.json 的候选摘要与 openapi/openapi.json 不一致。 ${restoreFormalContract}`,
+      )
     }
     if (marker.formal_source_sha256 !== sha256(sourceBytes)) {
-      throw new Error('候选同步后 openapi/source.json 已被修改')
+      throw new Error(`候选同步后 openapi/source.json 已被修改。 ${restoreFormalContract}`)
     }
     if (marker.openapi_version !== document.openapi) {
-      throw new Error('openapi/candidate.json 的 OpenAPI 版本与候选契约不一致')
+      throw new Error(
+        `openapi/candidate.json 的 OpenAPI 版本与候选契约不一致。 ${restoreFormalContract}`,
+      )
     }
     return { bytes: openapiBytes, document, marker, metadata, mode: 'candidate' }
   }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
+import { canonicalJson, sha256 } from '../api-contract-state.ts'
 import {
   parseSyncArguments,
   readPinnedSource,
@@ -121,6 +122,60 @@ test('写入边界和读取期间的工具漂移在更新正式文件前失败',
     /普通目录/u,
   )
   assert.equal(fs.readFileSync(path.join(root, 'openapi'), 'utf8'), 'keep-existing-file')
+})
+
+test('候选契约漂移时提示正式同步，只有写入成功才移除旧标记', async (t) => {
+  const { root, write } = fixture(t)
+  write('config/tools.json', { api_contract: metadata })
+  const readSource = async () => source
+  const writeOptions = parseSyncArguments(['--write'])
+  await runSync(writeOptions, root, readSource)
+  const directory = path.join(root, 'openapi')
+  const marker = path.join(directory, 'candidate.json')
+  const openapi = path.join(directory, 'openapi.json')
+  const sourceFile = path.join(directory, 'source.json')
+  const sourceBefore = fs.readFileSync(sourceFile)
+  const openapiBefore = fs.readFileSync(openapi)
+  const document = JSON.parse(openapiBefore.toString())
+  const currentMarker = {
+    candidate_sha256: sha256(openapiBefore),
+    formal_source_sha256: sha256(sourceBefore),
+    mode: 'candidate',
+    openapi_version: document.openapi,
+    schema_version: 1,
+  }
+  const verifyLocal = () => runSync(parseSyncArguments(['--verify-local']), root)
+  fs.writeFileSync(marker, canonicalJson(currentMarker))
+  await verifyLocal()
+
+  const candidates = [
+    [{ ...currentMarker, candidate_sha256: '0'.repeat(64) }, /候选摘要.*--write/u],
+    [{ ...currentMarker, formal_source_sha256: '0'.repeat(64) }, /source\.json.*--write/u],
+    [{ ...currentMarker, openapi_version: '3.0.0' }, /OpenAPI 版本.*--write/u],
+  ] as const
+  for (const [changed, message] of candidates) {
+    const body = canonicalJson(changed)
+    fs.writeFileSync(marker, body)
+    await assert.rejects(verifyLocal(), message)
+    await runSync(parseSyncArguments([]), root, readSource)
+    assert.equal(fs.readFileSync(marker, 'utf8'), body)
+    assert.deepEqual(fs.readFileSync(openapi), openapiBefore)
+    assert.deepEqual(fs.readFileSync(sourceFile), sourceBefore)
+  }
+
+  // 用目录阻挡第二份正式文件的写入，验证中断时仍保留候选标记。
+  const staleMarker = fs.readFileSync(marker)
+  fs.unlinkSync(sourceFile)
+  fs.mkdirSync(sourceFile)
+  await assert.rejects(runSync(writeOptions, root, readSource))
+  assert.deepEqual(fs.readFileSync(marker), staleMarker)
+  fs.rmdirSync(sourceFile)
+  fs.writeFileSync(sourceFile, sourceBefore)
+  await assert.rejects(verifyLocal(), /OpenAPI 版本.*--write/u)
+  await runSync(writeOptions, root, readSource)
+  assert.equal(fs.existsSync(marker), false)
+  await verifyLocal()
+  await runSync(parseSyncArguments(['--verify-upstream']), root, readSource)
 })
 
 test('旧环境不会补齐缺失元数据，错误配置不回显私密值', async (t) => {

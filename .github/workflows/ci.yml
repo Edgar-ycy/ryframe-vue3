@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     tags: ['v*.*.*']
@@ -46,16 +47,25 @@ jobs:
   static:
     name: Static Gate (Node 24)
     needs: plan
-    if: ${{ needs.plan.outputs.mode == 'full' }}
+    if: ${{ needs.plan.outputs.mode == 'full' || needs.plan.outputs.mode == 'contract-source' }}
     runs-on: ubuntu-24.04
+    outputs:
+      verified_commit: ${{ steps.source.outcome == 'success' && steps.contract.outcome == 'success' && steps.static.outcome == 'success' && github.sha || 'unverified' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with: { node-version: '24.21.0', package-manager-cache: false }
       - uses: ./.github/actions/setup-pnpm
       - run: corepack pnpm install --frozen-lockfile
-      - run: corepack pnpm check --stage contract
-      - run: corepack pnpm check --stage static
+      - id: source
+        run: node scripts/ci-plan.ts source
+      - id: contract
+        run: corepack pnpm check --stage contract
+      - id: static
+        run: corepack pnpm check --stage static
 
   unit:
     name: Unit Tests (Node 24)
@@ -74,15 +84,27 @@ jobs:
   build:
     name: Production Build (Node 24)
     needs: plan
-    if: ${{ needs.plan.outputs.mode == 'full' }}
+    if: ${{ needs.plan.outputs.mode == 'full' || needs.plan.outputs.mode == 'contract-source' }}
     runs-on: ubuntu-24.04
+    outputs:
+      verified_commit: ${{ steps.production.outcome == 'success' && steps.identity.outcome == 'success' && steps.budget.outcome == 'success' && github.sha || 'unverified' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with: { node-version: '24.21.0', package-manager-cache: false }
       - uses: ./.github/actions/setup-pnpm
       - run: corepack pnpm install --frozen-lockfile
-      - run: corepack pnpm check --stage build
+      - if: needs.plan.outputs.mode == 'full'
+        run: corepack pnpm check --stage build
+      - id: production
+        if: needs.plan.outputs.mode == 'contract-source'
+        run: corepack pnpm build --source-commit "${{ github.sha }}"
+      - id: identity
+        if: needs.plan.outputs.mode == 'contract-source'
+        run: node scripts/ci-plan.ts artifact
+      - id: budget
+        if: needs.plan.outputs.mode == 'contract-source'
+        run: node scripts/check-bundle-budget.ts
 
   browser:
     name: Browser Smoke (Node 24)
@@ -109,16 +131,26 @@ jobs:
   windows-smoke:
     name: Windows Smoke
     needs: plan
-    if: ${{ needs.plan.outputs.mode == 'full' }}
+    if: ${{ needs.plan.outputs.mode == 'full' || needs.plan.outputs.mode == 'contract-source' }}
     runs-on: windows-2025
+    outputs:
+      verified_commit: ${{ steps.production.outcome == 'success' && steps.identity.outcome == 'success' && steps.contract.outcome == 'success' && github.sha || 'unverified' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with: { node-version: '24.21.0', package-manager-cache: false }
       - uses: ./.github/actions/setup-pnpm
       - run: corepack pnpm install --frozen-lockfile
-      - run: corepack pnpm check --stage contract
-      - run: corepack pnpm build
+      - id: contract
+        run: corepack pnpm check --stage contract
+      - if: needs.plan.outputs.mode == 'full'
+        run: corepack pnpm build
+      - id: production
+        if: needs.plan.outputs.mode == 'contract-source'
+        run: corepack pnpm build --source-commit "${{ github.sha }}"
+      - id: identity
+        if: needs.plan.outputs.mode == 'contract-source'
+        run: node scripts/ci-plan.ts artifact
 
   required:
     name: Required
@@ -128,6 +160,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with: { node-version: '24.21.0', package-manager-cache: false }

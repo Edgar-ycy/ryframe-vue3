@@ -1,9 +1,16 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, readFileSync } from 'node:fs'
 import process from 'node:process'
+import {
+  canonicalJson,
+  defaultOpenApiPath,
+  sha256,
+  validateMetadata,
+  verifyLocalContractState,
+} from './api-contract-state.ts'
 import { markdown } from './documentation-markdown.ts'
 
-type PlanMode = 'docs' | 'full'
+type PlanMode = 'docs' | 'full' | 'contract-source'
 
 const documentation = new Set([
   'README.md',
@@ -79,15 +86,44 @@ function onlyDocumentation(diff: string, base: string, head: string): boolean {
   )
 }
 
-function planMode(env: NodeJS.ProcessEnv): PlanMode {
+function sourceAt(revision: string) {
+  const raw = git('show', revision + ':openapi/source.json')
+  const metadata = validateMetadata(JSON.parse(raw))
+  if (
+    raw !== canonicalJson(metadata) ||
+    metadata.backend_repository !== 'Edgar-ycy/ryframe' ||
+    metadata.openapi_path !== defaultOpenApiPath ||
+    !isSha(metadata.backend_commit)
+  )
+    throw new Error('OpenAPI 来源必须锁定正式仓库、路径和完整提交')
+  return metadata
+}
+
+function contractOnly(base: string, head: string) {
+  const before = sourceAt(base)
+  const after = sourceAt(head)
+  return (
+    before.backend_commit !== after.backend_commit &&
+    canonicalJson({ ...before, backend_commit: after.backend_commit }) === canonicalJson(after) &&
+    git('ls-tree', head, '--', defaultOpenApiPath).startsWith('100644 blob ') &&
+    sha256(
+      execFileSync('git', ['--no-replace-objects', 'show', head + ':' + defaultOpenApiPath], {
+        maxBuffer: 16 * 1024 * 1024,
+      }),
+    ) === after.sha256
+  )
+}
+
+function comparison(env: NodeJS.ProcessEnv) {
   const { GITHUB_EVENT_NAME: event, GITHUB_EVENT_PATH: path, GITHUB_SHA: head } = env
-  if ((event !== 'push' && event !== 'pull_request') || !path || !isSha(head)) return 'full'
+  if ((event !== 'push' && event !== 'pull_request') || !path || !isSha(head)) return undefined
 
   try {
     const payload: unknown = JSON.parse(readFileSync(path, 'utf8'))
     const base = eventBase(event, payload, head)
-    if (!isSha(base) || git('rev-parse', '--verify', 'HEAD^{commit}').trim() !== head) return 'full'
-    if (git('rev-parse', '--verify', `${base}^{commit}`).trim() !== base) return 'full'
+    if (!isSha(base) || git('rev-parse', '--verify', 'HEAD^{commit}').trim() !== head)
+      return undefined
+    if (git('rev-parse', '--verify', `${base}^{commit}`).trim() !== base) return undefined
     git('merge-base', '--is-ancestor', base, head)
     const diff = git(
       'diff',
@@ -102,10 +138,55 @@ function planMode(env: NodeJS.ProcessEnv): PlanMode {
       head,
       '--',
     )
+    return { base, head, diff }
+  } catch {
+    return undefined
+  }
+}
+
+function planMode(): PlanMode {
+  const range = comparison(process.env)
+  if (!range) return 'full'
+  const { base, head, diff } = range
+  try {
+    if (
+      /^:100644 100644 [0-9a-f]{40} [0-9a-f]{40} M\0openapi\/source\.json\0$/u.test(diff) &&
+      contractOnly(base, head)
+    )
+      return 'contract-source'
     return onlyDocumentation(diff, base, head) ? 'docs' : 'full'
   } catch {
     return 'full'
   }
+}
+
+async function verifySource() {
+  const range = comparison(process.env)
+  if (range && !range.diff.split('\0').includes('openapi/source.json')) return
+  const head = process.env.GITHUB_SHA
+  if (
+    !isSha(head) ||
+    git('rev-parse', 'HEAD').trim() !== head ||
+    !git('ls-tree', head, '--', 'openapi/source.json').startsWith('100644 blob ') ||
+    !git('ls-tree', head, '--', defaultOpenApiPath).startsWith('100644 blob ')
+  )
+    throw new Error('无法核对前端检出和 OpenAPI 文件身份')
+  const metadata = sourceAt(head)
+  const local = await verifyLocalContractState(process.cwd())
+  const { readPinnedSource } = await import('./sync-api-contract.ts')
+  if (!range && process.env.GITHUB_EVENT_NAME === 'pull_request' && local.mode === 'candidate') {
+    if (sha256(await readPinnedSource(metadata, undefined)) !== metadata.sha256)
+      throw new Error('候选标记中的正式来源摘要与后端不一致')
+    return
+  }
+  if (
+    local.mode !== 'formal' ||
+    canonicalJson(local.metadata) !== canonicalJson(metadata) ||
+    sha256(local.bytes) !== metadata.sha256
+  )
+    throw new Error('前端来源与检出提交不符')
+  if (!(await readPinnedSource(metadata, undefined)).equals(local.bytes))
+    throw new Error('后端提交的 OpenAPI 原始字节不匹配')
 }
 
 function verifyRequired(raw: string | undefined): void {
@@ -122,13 +203,24 @@ function verifyRequired(raw: string | undefined): void {
 
   const plan = property(needs, 'plan')
   const mode = property(property(plan, 'outputs'), 'mode')
-  if (property(plan, 'result') !== 'success' || (mode !== 'docs' && mode !== 'full')) {
+  if (property(plan, 'result') !== 'success' || mode !== planMode()) {
     throw new Error('CI 计划未成功生成有效模式')
   }
 
   for (const job of jobIds) {
-    const required = mode === 'docs' ? job === 'documentation' : job !== 'documentation'
-    const result = property(property(needs, job), 'result')
+    const required =
+      mode === 'docs'
+        ? job === 'documentation'
+        : job !== 'documentation' && (mode === 'full' || !['unit', 'browser'].includes(job))
+    const task = property(needs, job)
+    if (
+      required &&
+      mode === 'contract-source' &&
+      property(property(task, 'outputs'), 'verified_commit') !== process.env.GITHUB_SHA
+    ) {
+      throw new Error(`CI 任务 ${job} 未核验当前提交`)
+    }
+    const result = property(task, 'result')
     if (result !== 'success' && (required || result !== 'skipped')) {
       throw new Error(`CI 任务 ${job} 的结果无效：${result ?? '缺失'}`)
     }
@@ -137,15 +229,24 @@ function verifyRequired(raw: string | undefined): void {
 
 try {
   const [, , command] = process.argv
-  if (process.argv.length !== 3) throw new Error('用法 node scripts/ci-plan.ts plan|required')
+  if (process.argv.length !== 3)
+    throw new Error('用法 node scripts/ci-plan.ts plan|source|artifact|required')
   if (command === 'plan') {
     const output = process.env.GITHUB_OUTPUT
     if (!output) throw new Error('缺少 GITHUB_OUTPUT')
-    appendFileSync(output, `mode=${planMode(process.env)}\n`)
+    appendFileSync(output, `mode=${planMode()}\n`)
+  } else if (command === 'source') {
+    await verifySource()
+  } else if (command === 'artifact') {
+    const head = process.env.GITHUB_SHA
+    if (!isSha(head) || git('rev-parse', 'HEAD').trim() !== head)
+      throw new Error('构建提交与实际检出不一致')
+    const { verifyDistIdentity } = await import('./restore-build.ts')
+    verifyDistIdentity(process.cwd(), head)
   } else if (command === 'required') {
     verifyRequired(process.env.RYFRAME_CI_NEEDS)
   } else {
-    throw new Error('用法 node scripts/ci-plan.ts plan|required')
+    throw new Error('用法 node scripts/ci-plan.ts plan|source|artifact|required')
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -7,8 +8,8 @@ import process from 'node:process'
 import test, { type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-type Mode = 'docs' | 'full'
-type JobResult = { result?: string; outputs?: { mode?: string } }
+type Mode = 'docs' | 'full' | 'contract-source'
+type JobResult = { result?: string; outputs?: { mode?: string; verified_commit?: string } }
 type Needs = Record<string, JobResult> & {
   plan: JobResult & { outputs: { mode?: string } }
 }
@@ -79,7 +80,25 @@ function repository(t: TestContext) {
     after,
   })
 
-  return { base, commit, git, head, plan, push, write }
+  function run(command: string, before: string, needs?: Needs, mock = '') {
+    const eventPath = join(directory, 'event.json')
+    writeFileSync(eventPath, JSON.stringify(push(before)))
+    const args = mock
+      ? ['--import', new URL('./ci-source-fetch.ts?response=' + mock, import.meta.url).href]
+      : []
+    return spawnSync(process.execPath, [...args, cli, command], {
+      cwd,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GITHUB_EVENT_NAME: 'push',
+        GITHUB_EVENT_PATH: eventPath,
+        GITHUB_SHA: head(),
+        RYFRAME_CI_NEEDS: JSON.stringify(needs),
+      },
+    })
+  }
+  return { base, commit, git, head, plan, push, write, run }
 }
 
 function expectMode(actual: string, expected: Mode) {
@@ -224,7 +243,15 @@ function successfulNeeds(mode: Mode): Needs {
     plan: { result: 'success', outputs: { mode } },
     documentation: { result: mode === 'docs' ? 'success' : 'skipped' },
     ...Object.fromEntries(
-      fullJobs.map((job) => [job, { result: mode === 'full' ? 'success' : 'skipped' }]),
+      fullJobs.map((job) => [
+        job,
+        {
+          result:
+            mode === 'full' || (mode === 'contract-source' && !['unit', 'browser'].includes(job))
+              ? 'success'
+              : 'skipped',
+        },
+      ]),
     ),
   }
 }
@@ -232,18 +259,31 @@ function successfulNeeds(mode: Mode): Needs {
 function required(needs: Needs | null) {
   return spawnSync(process.execPath, [cli, 'required'], {
     encoding: 'utf8',
-    env: { ...process.env, RYFRAME_CI_NEEDS: JSON.stringify(needs) },
+    env: {
+      ...process.env,
+      GITHUB_EVENT_NAME: 'workflow_dispatch',
+      RYFRAME_CI_NEEDS: JSON.stringify(needs),
+    },
   })
 }
 
-test('Required 接受两个计划中所有必需任务成功', () => {
+test('Required 接受两个计划中所有必需任务成功', (t) => {
+  const repo = repository(t)
+  repo.write('README.md', 'new')
+  repo.commit()
   for (const mode of ['docs', 'full'] as const) {
-    const result = required(successfulNeeds(mode))
+    const result =
+      mode === 'docs'
+        ? repo.run('required', repo.base, successfulNeeds(mode))
+        : required(successfulNeeds(mode))
     assert.equal(result.status, 0, result.stderr)
   }
+  const skipped = successfulNeeds('docs')
+  skipped.documentation.result = 'skipped'
+  assert.equal(repo.run('required', repo.base, skipped).status, 1)
   const allRan = successfulNeeds('docs')
   allRan.static.result = 'success'
-  assert.equal(required(allRan).status, 0)
+  assert.equal(repo.run('required', repo.base, allRan).status, 0)
 })
 
 test('Required 拒绝计划失败、漏传、必需任务漏跑或无效结果', () => {
@@ -292,8 +332,101 @@ test('Required 拒绝计划失败、漏传、必需任务漏跑或无效结果',
     assert.equal(result.status, 1, JSON.stringify(needs))
     assert.notEqual(result.stderr, '')
   }
-  const skippedDocs = successfulNeeds('docs')
-  skippedDocs.documentation.result = 'skipped'
-  assert.equal(required(skippedDocs).status, 1)
   assert.equal(required(null).status, 1)
+})
+
+test('仅正式来源提交变化时独立核对上游、两端构建和 Required', (t) => {
+  const repo = repository(t)
+  const file = 'openapi/source.json'
+  const doc = 'openapi/openapi.json'
+  const document = readFileSync(new URL('../../openapi/openapi.json', import.meta.url), 'utf8')
+  // 候选态检出中的 source.json 仍指向旧契约，离线正式夹具按本次文档生成。
+  const source = (sha: string) =>
+    JSON.stringify(
+      {
+        schema_version: 1,
+        backend_repository: 'Edgar-ycy/ryframe',
+        backend_commit: sha,
+        openapi_path: doc,
+        openapi_version: JSON.parse(document).openapi,
+        sha256: createHash('sha256').update(document).digest('hex'),
+      },
+      null,
+      2,
+    ) + '\n'
+  repo.write(doc, document)
+  repo.write(file, source('a'.repeat(40)))
+  const before = repo.commit()
+  const commit = 'b'.repeat(40)
+  repo.write(file, source(commit))
+  const head = repo.commit()
+  expectMode(repo.plan('push', repo.push(before)), 'contract-source')
+  expectMode(
+    repo.plan('pull_request', { pull_request: { base: { sha: before } } }),
+    'contract-source',
+  )
+  expectMode(repo.plan('push', repo.push(before, head, 'refs/tags/v1.0.0')), 'full')
+  expectMode(repo.plan('workflow_dispatch', repo.push(before)), 'full')
+  const valid = repo.run('source', before, undefined, 'match')
+  assert.equal(valid.status, 0, valid.stderr)
+  assert.equal(repo.run('source', before, undefined, 'drift').status, 1)
+  repo.write('dist/build-identity.json', JSON.stringify({ frontend_commit: head }))
+  assert.equal(repo.run('artifact', before).status, 0)
+  repo.write('dist/build-identity.json', JSON.stringify({ frontend_commit: before }))
+  assert.equal(repo.run('artifact', before).status, 1)
+  const needs = successfulNeeds('contract-source')
+  for (const job of ['static', 'build', 'windows-smoke'])
+    needs[job].outputs = { verified_commit: head }
+  assert.equal(repo.run('required', before, needs).status, 0)
+  assert.equal(repo.run('required', before, successfulNeeds('docs')).status, 1)
+  for (const name of ['static', 'build', 'windows-smoke']) {
+    for (const verified_commit of [before, undefined]) {
+      assert.equal(
+        repo.run('required', before, {
+          ...needs,
+          [name]: { result: 'success', outputs: { verified_commit } },
+        }).status,
+        1,
+      )
+    }
+    for (const result of ['skipped', 'cancelled', 'failure']) {
+      assert.equal(
+        repo.run('required', before, { ...needs, [name]: { ...needs[name], result } }).status,
+        1,
+      )
+    }
+  }
+  repo.write('src/index.ts', 'export const value=3')
+  repo.commit()
+  expectMode(repo.plan('push', repo.push(before)), 'full')
+  assert.equal(repo.run('required', before, needs).status, 1)
+  assert.equal(repo.run('source', before, undefined, 'drift').status, 1)
+})
+
+test('拒绝仓库、路径、摘要、字段或来源提交无效的绑定', (t) => {
+  const repo = repository(t)
+  const file = 'openapi/source.json'
+  const source = readFileSync(new URL('../../openapi/source.json', import.meta.url), 'utf8')
+  repo.write(
+    'openapi/openapi.json',
+    readFileSync(new URL('../../openapi/openapi.json', import.meta.url), 'utf8'),
+  )
+  repo.write(file, source)
+  const before = repo.commit()
+  const next = source.replace(
+    /"backend_commit": "[0-9a-f]+"/u,
+    '"backend_commit": "' + 'b'.repeat(40) + '"',
+  )
+  for (const invalid of [
+    next.replace('Edgar-ycy', 'other'),
+    next.replace('openapi/openapi', 'different/doc'),
+    next.replace(/"sha256": "[0-9a-f]+"/u, '"sha256": "' + 'a'.repeat(64) + '"'),
+    next.replace('{', '{"schema_version":1,'),
+    next.replace('b'.repeat(40), '0'.repeat(40)),
+  ]) {
+    repo.write(file, invalid)
+    repo.commit()
+    expectMode(repo.plan('push', repo.push(before)), 'full')
+    assert.equal(repo.run('source', before, undefined, 'match').status, 1)
+  }
 })

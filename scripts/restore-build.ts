@@ -99,7 +99,7 @@ function readBuildJson(raw: string, label: string): unknown {
   return parseJson(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file)))
 }
 
-function verifyDistIdentity(root: string, commit: string): void {
+export function verifyDistIdentity(root: string, commit: string): void {
   let value: unknown
   try {
     value = readBuildJson(`${root}/dist/build-identity.json`, '生产构建身份')

@@ -146,7 +146,7 @@ Pinia 适合主题、标签页和客户端投影等跨页面状态。登录、�
 `corepack pnpm check` 校验当前契约与派生文件；`--full` 执行契约、静态检查、类型检查、工具测试、
 单测覆盖率及生产构建，`--plan` 只展示同一任务图。独立阶段使用 `--stage contract|static|unit|build|browser`。
 `corepack pnpm generate --check` 只读检查派生文件，显式 `--write` 才更新；后端契约同步使用上述正式入口。
-CI 执行对应阶段，浏览器阶段单独运行。
+完整 CI 单独运行浏览器检查。普通推送和拉取请求只改说明文字时执行文档检查。仅更新 `openapi/source.json` 的 `backend_commit` 时，`contract-source` 模式核对后端提交的 OpenAPI 原始字节、生成契约和静态检查，重新构建 Linux 与 Windows 产物并核对提交身份，保留 Linux 包体预算，省去单测和浏览器检查。混合变更或无法确定比较范围时执行完整检查。Required 独立核对范围及结果。正式候选在精确提交上手动触发完整 CI，版本标签同样执行完整检查。
 
 `--consumer-context <file>` 仅用于 contract/full。`scripts/consumer-context.ts` 严格读取 UTF-8 JSON v1 的六字段协议：`format_version`、`arguments`、`backend_root`、`frontend_root`、`origin_tool_binding`、`tool_configuration`；拒绝重复、未知及旧解释器字段，前端根必须等于当前工作目录。五对参数继续校验消费契约，来源绑定固定为后端 `.local-tests/frontend-origin-tool.json`，工具配置按后端实际存在的 `config/tools.toml`、`.local-tests/tools.toml` 排序绑定。配置、上下文、来源绑定和来源路径拒绝 ParentDir、链接和祖先重解析点；任务前后核对上下文摘要、绑定字节数/摘要、配置存在性集合/摘要，以及实际程序身份/SHA。Node 严格解析并完整保留固定来源数组，不在高频钩子逐文件扫描；完整来源内容、集合和编译根由父 Rust 持续读保护及原生入口前后复核，前端不改写绑定。带上下文的任务图为 contract→consumer-proof；full 继续执行原有静态、unit 和构建任务。`--plan` 只展示相同任务图，不读上下文或派生进程。普通单仓 unit/contract/full 不读取后端绑定。
 

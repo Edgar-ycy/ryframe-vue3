@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 const stages = ['contract', 'static', 'unit', 'build', 'browser', 'full'] as const
 type CheckStage = (typeof stages)[number]
 
@@ -164,6 +166,10 @@ export function checkTasks(stage: CheckStage, options: CheckOptions = {}): Check
         : []),
     ],
     static: [
+      {
+        name: 'source-size',
+        node: ['scripts/devex-source-size.ts', '--root', path.resolve(import.meta.dirname, '..')],
+      },
       { name: 'documentation', node: ['scripts/check-documentation.ts'] },
       { name: 'import-boundaries', node: ['scripts/check-import-boundaries.ts'] },
       { name: 'workflows', node: ['scripts/check-workflows.ts'] },

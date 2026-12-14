@@ -104,6 +104,14 @@ export function checkDocumentation(root: string): void {
     ),
   ]
   const files = new Map(paths.map((name) => [name, readFileSync(path.join(root, name), 'utf8')]))
+  for (const name of ['README.md', 'README.en.md']) {
+    const lines =
+      files
+        .get(name)
+        ?.trimEnd()
+        .split(/\r\n?|\n/u).length ?? 0
+    if (lines > 200) process.stderr.write(`提示：${name} 共 ${lines} 行，请核对快速入门是否简洁\n`)
+  }
   const errors = validateDocuments(files, (name) => existsSync(path.resolve(root, name)))
   if (errors.length) throw new Error(errors.join('\n'))
   console.log(`中英文文档检查通过（${files.size} 个文件）`)

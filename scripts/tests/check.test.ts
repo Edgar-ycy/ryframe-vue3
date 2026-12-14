@@ -132,6 +132,11 @@ test('完整检查不能与显式阶段混用，并拒绝缺失或未知参数',
 test('计划与执行共用任务图，完整门禁包含静态、类型、覆盖率和构建', () => {
   assert.deepEqual(parseArguments(['--full', '--plan']), { full: true, stage: 'full', plan: true })
   const stages = ['contract', 'static', 'unit', 'build'] as const
+  for (const stage of [...stages, 'full'] as const) {
+    const checks = checkTasks(stage).filter((task) => task.name === 'source-size')
+    assert.equal(checks.length, stage === 'static' || stage === 'full' ? 1 : 0)
+    if (checks.length) assert.equal(checks[0].node?.[0], 'scripts/devex-source-size.ts')
+  }
   assert.deepEqual(
     checkTasks('full'),
     stages.flatMap((stage) => checkTasks(stage)),

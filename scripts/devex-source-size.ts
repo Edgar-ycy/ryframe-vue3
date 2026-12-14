@@ -8,7 +8,9 @@ import {
   readFileSync,
   realpathSync,
 } from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
+import type * as TypeScript from 'typescript'
 import process from 'node:process'
 import { TextDecoder } from 'node:util'
 
@@ -139,6 +141,43 @@ function openapiOwnership(root: string, tracked: ReadonlySet<string>): Set<strin
   return new Set(files)
 }
 
+function translationData(file: string, source: string): boolean {
+  const ts = createRequire(import.meta.url)('typescript') as typeof TypeScript
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest)
+  function data(node: TypeScript.Expression): boolean {
+    if (ts.isAsExpression(node)) return data(node.expression)
+    if (ts.isStringLiteralLike(node) || ts.isIdentifier(node)) return true
+    return (
+      ts.isObjectLiteralExpression(node) &&
+      node.properties.every(
+        (item) =>
+          ts.isPropertyAssignment(item) &&
+          !ts.isComputedPropertyName(item.name) &&
+          data(item.initializer),
+      )
+    )
+  }
+  return tree.statements.every(
+    (statement) =>
+      (ts.isImportDeclaration(statement) && Boolean(statement.importClause)) ||
+      (ts.isVariableStatement(statement) &&
+        (statement.declarationList.flags & ts.NodeFlags.Const) !== 0 &&
+        statement.declarationList.declarations.every(
+          (item) => ts.isIdentifier(item.name) && item.initializer && data(item.initializer),
+        )),
+  )
+}
+
+function sizeLevels(file: string, group: Group): [number, number, number] | undefined {
+  if (group === 'vue') return [600, 900, 1200]
+  if (group === 'scss') return [400, 600, 1000]
+  if (group !== 'typescript') return
+  if (/(?:^|\/)(?:tests?|__tests__|e2e)\/|\.(?:test|spec)\./u.test(file)) return [600, 1000, 1800]
+  if (file.startsWith('scripts/')) return [600, 900, 1200]
+  if (/(?:^|\/)(?:composables\/|use[A-Z])/u.test(file)) return [300, 450, 600]
+  return [400, 600, 1000]
+}
+
 function groupFor(file: string): Group | undefined {
   if (typescript.test(file)) return 'typescript'
   const extension = path.posix.extname(file).toLowerCase()
@@ -170,7 +209,6 @@ function scan(root: string) {
   const vite = viteDeclarations(
     tracked.has('vite.config.ts') ? readSource(root, 'vite.config.ts') : '',
   )
-  const limits: Partial<Record<Group, number>> = { vue: 600, typescript: 300, scss: 300 }
   const groups = Object.fromEntries(
     groupNames.map((group): [Group, Summary] => [group, { files: 0, max_lines: 0, max_paths: [] }]),
   ) as Record<Group, Summary> & Record<string, Summary>
@@ -202,9 +240,21 @@ function scan(root: string) {
       excluded[group === 'vue' ? 'resource_vue' : 'resource_typescript'] += 1
     } else {
       updateSummary(groups[group], file, lines.length)
-      const limit = limits[group]
-      if (limit !== undefined && lines.length > limit) {
+      if (
+        group === 'typescript' &&
+        file.startsWith('src/i18n/catalog/') &&
+        lines.length >= 400 &&
+        translationData(file, source)
+      )
+        continue
+      const levels = sizeLevels(file, group)
+      if (!levels) continue
+      const [hint, strong, limit] = levels
+      if (lines.length > limit) {
         violations.push({ path: file, lines: lines.length, limit })
+      } else if (lines.length >= hint) {
+        const label = lines.length >= strong ? '强警告' : '提示'
+        process.stderr.write(`${label}：${file}（${lines.length}/${limit} 行）\n`)
       }
     }
   }

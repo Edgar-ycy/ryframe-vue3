@@ -138,7 +138,7 @@ Windows 首次运行需要录像的浏览器验收前，先执行 `corepack pnpm
 }
 ```
 
-`real_browser.workerTool` 必须独立登记工具实际编译来源根 `root`，以及该根固定 `.local-tests/frontend-origin-tool.json` 的实际原始字节数 `binding.bytes` 和小写 SHA256 `binding.sha256`；示例的长度和摘要仅为格式示意，必须替换为主控登记文件的真实值，文件上限 4 MiB。工具来源可与业务后端不同；`backendDir`、`runtimeDir` 和 `scopeId` 始终指向被测业务环境。Worker 控制、导入 fixture、导出对象快照与删除复核、业务迁移门及历史保留期维护在调用前后复核完整工具源码、程序和固定绑定，并调用同一程序的原生来源核验以确认实际编译根；导出对象和迁移维护直接执行已绑定的原生程序，不隐式调用 Cargo 编译；长时间运行的迁移门先完成精确关闭，再复核来源。缺字段、漂移或未知结果均失败，不提供旧字段回退或自动重放。
+`real_browser.workerTool` 必须独立登记工具实际编译来源根 `root`，以及该根固定 `.local-tests/frontend-origin-tool.json` 的实际原始字节数 `binding.bytes` 和小写 SHA256 `binding.sha256`；示例的长度和摘要仅为格式示意，必须替换为主控登记文件的真实值，文件上限 4 MiB。工具来源可与业务后端不同。普通验收的 `backendDir`、`runtimeDir` 和 `scopeId` 指向被测业务环境。Worker 控制、导入 fixture、导出对象快照与删除复核、业务迁移门及历史保留期维护在调用前后复核完整工具源码、程序和固定绑定，并调用同一程序的原生来源核验以确认实际编译根；导出对象和迁移维护直接执行已绑定的原生程序，不隐式调用 Cargo 编译；长时间运行的迁移门先完成精确关闭，再复核来源。缺字段、漂移或未知结果均失败，不提供旧字段回退或自动重放。
 
 ```powershell
 corepack pnpm check --stage browser --real --fixture core --server dev
@@ -160,7 +160,9 @@ corepack pnpm check --stage browser --real --fixture business --server preview -
 
 运行参数使用 `real_browser` 的 `fixture`、`serverMode`、`port`（默认 4174）、`runId`、`baseURL`、`gateEndpoint`、`previewResponseAudit` 和 `captchaCode`。业务套件和生成订单非空迁移验收都必须显式提供全新的 `runId`。正式业务 preview 还必须提供绝对 `previewResponseAudit` 路径。`baseURL` 只接受带端口的本机 HTTP 原点，外部服务的 IPC 通过绝对 `gateEndpoint` 显式绑定。`channel` 可用 `chrome`、`msedge` 及其 beta/dev/canary 通道；`chromium` 选择 Playwright 内置浏览器，缺省本机用 Chrome、CI 用内置浏览器。
 
-恢复验收使用 `corepack pnpm check --stage browser --real --fixture core --server preview`。`real_browser.baseURL` 指向运行收据登记的受管生产站点。在 `real_browser.restore` 中完整提供 `bindings`、`runtimeReceipt`、`targetPlan`、`coordinatorDir`、`coordinatorSha`、`verifierDir`、`verifierSha` 和 `runnerSha`。路径必须为规范绝对路径，三项 SHA 必须为完整小写提交。协调后端、核验源码和测试 runner 分别核对各自的干净工作树；`verifierDir` 必须与 `real_browser.workerTool.root` 一致。协调后端保留原运行账本和证据，核验工具可以来自另一工作树。恢复租户密码放入 `real_browser.restorePasswords`，以租户 ID 为键。
+恢复验收使用 `corepack pnpm check --stage browser --real --fixture core --server preview`。`real_browser.baseURL` 指向运行收据登记的受管生产站点。在 `real_browser.restore` 中完整提供 `bindings`、`runtimeReceipt`、`targetPlan`、`coordinatorDir`、`coordinatorSha`、`verifierDir`、`verifierSha` 和 `runnerSha`。路径必须为规范绝对路径，三项 SHA 必须为完整小写提交。协调后端、核验源码和测试 runner 分别核对各自的干净工作树；`verifierDir` 必须与 `real_browser.workerTool.root` 一致。协调后端保留原运行账本和证据，核验工具可以来自另一工作树。原生程序的路径、字节数和 SHA-256 必须与恢复启动时的登记一致。恢复租户密码放入 `real_browser.restorePasswords`，以租户 ID 为键。
+
+恢复演练中，`backendDir` 仍指向业务后端。`runtimeDir` 使用维护流程在 `coordinatorDir` 的 `.local-tests` 下提供的独立可写收据子目录。导出对象快照与删除复核在协调根执行，绑定 `runtimeReceipt` 和 `targetPlan`。恢复快照额外包含 `runtime_sha256` 和 `target_plan_sha256`，普通验收拒绝这两个字段。
 
 登录前，测试 runner 使用 `real_browser.workerTool` 绑定的原生程序执行 `__source-evidence`，只读核验并冻结来源与目标的数据绑定。已有数据场景在 11 个参考租户中读取页面，再调用同一程序的 `__restore-dataset-verify-existing` 核验全部登记岗位样本和 256 个对象。核验仅读取业务数据和对象，登录和注销会修改会话。
 

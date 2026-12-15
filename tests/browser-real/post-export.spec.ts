@@ -1,4 +1,5 @@
 import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
+import { restoreDatasetAuthority } from '../../scripts/restore-dataset-record.ts'
 import { test } from './fixture'
 import { expect } from '@playwright/test'
 import { readFile, stat } from 'node:fs/promises'
@@ -9,6 +10,11 @@ import { inspectExportArtifact, verifyDownloadedExportContent } from './artifact
 import type { ExportJob } from '@/api/modules/exportJob'
 
 test('真实岗位增改查删、已应用筛选导出、Worker 下载与删除', async ({ page }, info) => {
+  const environment = loadRealBrowserEnvironment()
+  const metadata = info.config.metadata.restoreDatasetAuthority
+  const authority =
+    environment.restore || metadata !== undefined ? restoreDatasetAuthority(metadata) : undefined
+  if (authority && !environment.restore) throw new Error('恢复对象验收缺少运行绑定')
   const name = isolatedName('岗位')
   const code = isolatedName('post')
   const diagnostics = observeDiagnostics(page)
@@ -93,13 +99,14 @@ test('真实岗位增改查删、已应用筛选导出、Worker 下载与删除'
   const destination = info.outputPath('posts.xlsx')
   await download.saveAs(destination)
   expect((await stat(destination)).size).toBeGreaterThan(100)
-  // 产物快照收据必须位于当前后端的 .local-tests 内，用运行目录承载并保持每次运行唯一。
-  const receipt = path.join(
-    loadRealBrowserEnvironment().runtimeDir || '',
-    `export-artifact-${jobId}.json`,
+  const receipt = path.join(environment.runtimeDir, `export-artifact-${jobId}.json`)
+  expect(await inspectExportArtifact('snapshot', jobId, receipt, { authority })).toBe('present')
+  verifyDownloadedExportContent(
+    await readFile(receipt, 'utf8'),
+    jobId,
+    await readFile(destination),
+    authority,
   )
-  expect(await inspectExportArtifact('snapshot', jobId, receipt)).toBe('present')
-  verifyDownloadedExportContent(await readFile(receipt, 'utf8'), jobId, await readFile(destination))
   await completed.getByRole('button', { name: '删除', exact: true }).click()
   const deleted = await act(page, 'POST', '/api/v1/common/jobs/deletions', () =>
     page.locator('.el-message-box').getByRole('button', { name: '删除', exact: true }).click(),
@@ -108,7 +115,9 @@ test('真实岗位增改查删、已应用筛选导出、Worker 下载与删除'
   expect(deleted.request().headers()['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/u)
   await expect(completed).toHaveCount(0)
   await expect
-    .poll(() => inspectExportArtifact('verify-deleted', jobId, receipt), { timeout: 45_000 })
+    .poll(() => inspectExportArtifact('verify-deleted', jobId, receipt, { authority }), {
+      timeout: 45_000,
+    })
     .toBe('deleted')
 
   await act(page, 'GET', '/api/v1/system/posts', () => page.goto('/system/post'))

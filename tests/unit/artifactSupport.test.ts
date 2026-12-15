@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { datasetDigest, restoreDatasetAuthority } from '../../scripts/restore-dataset-record.ts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { bindWorkerTool } from '../../scripts/worker-tool.ts'
 
@@ -177,6 +180,107 @@ describe('导出物理对象验收结果', () => {
   })
 })
 
+function restoreInputs(coordinatorDir: string) {
+  const runtimeDir = path.join(coordinatorDir, '.local-tests', '导出收据')
+  const descriptor = (text: string) => ({
+    path: path.join(coordinatorDir, '.local-tests', text),
+    bytes: Buffer.byteLength(text),
+    sha256: datasetDigest(text),
+  })
+  const runtime = descriptor('runtime.json')
+  const target = descriptor('target.json')
+  const restore = {
+    coordinatorDir,
+    coordinatorSha: '1'.repeat(40),
+    verifierDir: toolRoot,
+    verifierSha: '2'.repeat(40),
+    runnerSha: '3'.repeat(40),
+    runtimeReceipt: runtime.path,
+    targetPlan: target.path,
+    bindings: descriptor('bindings.json').path,
+  }
+  const authority = restoreDatasetAuthority({
+    format_version: 1,
+    kind: 'restore-dataset-authority',
+    runtime,
+    target_plan: target,
+    source_generation: descriptor('generation.json'),
+    dataset_lineage: descriptor('lineage.json'),
+    execution_backend: binding.backendDir,
+    target: {
+      scope_id: 'export-test',
+      api_url: 'http://127.0.0.1:8080',
+      frontend_url: 'http://127.0.0.1:5173',
+    },
+  })
+  return { authority, binding: { ...binding, runtimeDir, restore } }
+}
+
+it('恢复对象命令使用协调根和冻结的两份原件，拒绝错配、越界及调用期间漂移', async () => {
+  const root = mkdtempSync(path.join(realpathSync(tmpdir()), 'restore-artifact-'))
+  try {
+    const inputs = restoreInputs(root)
+    const { runtimeDir, restore } = inputs.binding
+    const receipt = path.join(runtimeDir, 'receipt.json')
+    mkdirSync(runtimeDir, { recursive: true })
+    writeFileSync(restore.runtimeReceipt, 'runtime.json')
+    writeFileSync(restore.targetPlan, 'target.json')
+    const execute = vi.fn()
+    for (const operation of ['snapshot', 'verify-deleted'] as const) {
+      const state = operation === 'snapshot' ? 'present' : 'deleted'
+      execute.mockResolvedValueOnce(JSON.stringify({ job_id: '42', state }))
+      await expect(
+        inspectExportArtifact(operation, '42', receipt, { ...inputs, execute }),
+      ).resolves.toBe(state)
+      expect(execute).toHaveBeenLastCalledWith({
+        executable,
+        options: expect.objectContaining({ cwd: root }),
+        arguments: [
+          'check',
+          'recovery',
+          'fixture',
+          'artifact',
+          operation,
+          '--runtime-dir',
+          runtimeDir,
+          '--job-id',
+          '42',
+          '--receipt',
+          receipt,
+          '--restore-runtime',
+          restore.runtimeReceipt,
+          '--target-plan',
+          restore.targetPlan,
+        ],
+      })
+    }
+    const { authority } = inputs
+    const attempt = (options: Parameters<typeof inspectExportArtifact>[3], file = receipt) =>
+      inspectExportArtifact('snapshot', '42', file, { ...options, execute })
+    await expect(attempt({ binding: inputs.binding })).rejects.toThrow('缺少')
+    await expect(attempt({ binding, authority })).rejects.toThrow('缺少')
+    await expect(attempt(inputs, receiptPath)).rejects.toThrow('独立目录')
+    for (const change of [
+      { runtime: { ...authority.runtime, bytes: 1 } },
+      { runtime: { ...authority.runtime, path: restore.targetPlan } },
+      { target_plan: { ...authority.target_plan, sha256: '0'.repeat(64) } },
+    ]) {
+      await expect(attempt({ ...inputs, authority: { ...authority, ...change } })).rejects.toThrow(
+        '不一致',
+      )
+    }
+    expect(execute).toHaveBeenCalledTimes(2)
+    execute.mockImplementationOnce(async () => {
+      writeFileSync(restore.targetPlan, 'target.JSON')
+      return '{"job_id":"42","state":"present"}'
+    })
+    await expect(attempt(inputs)).rejects.toThrow('不一致')
+    expect(execute).toHaveBeenCalledTimes(3)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 describe('下载内容与物理对象收据', () => {
   const content = Buffer.from('verified export')
   const receipt = {
@@ -190,6 +294,30 @@ describe('下载内容与物理对象收据', () => {
     sha256: createHash('sha256').update(content).digest('hex'),
     bytes: content.byteLength,
   }
+
+  it('恢复下载必须匹配两份原件与目标 scope，普通模式拒绝恢复字段', () => {
+    const { authority } = restoreInputs(toolRoot)
+    const snapshot = {
+      ...receipt,
+      runtime_sha256: authority.runtime.sha256,
+      target_plan_sha256: authority.target_plan.sha256,
+    }
+    const check = (value: unknown, bytes = content) =>
+      verifyDownloadedExportContent(JSON.stringify(value), '42', bytes, authority)
+    expect(() => check(snapshot)).not.toThrow()
+    expect(() => check(snapshot, Buffer.from('corrupt'))).toThrow()
+    for (const invalid of [
+      receipt,
+      { ...snapshot, scope_id: 'other-scope' },
+      { ...snapshot, runtime_sha256: authority.target_plan.sha256 },
+      { ...snapshot, target_plan_sha256: authority.runtime.sha256 },
+      { ...snapshot, target_plan_sha256: undefined },
+      { ...snapshot, extra: true },
+    ]) {
+      expect(() => check(invalid)).toThrow()
+    }
+    expect(() => verifyDownloadedExportContent(JSON.stringify(snapshot), '42', content)).toThrow()
+  })
 
   it('接受与物理对象摘要一致的下载', () => {
     expect(() =>

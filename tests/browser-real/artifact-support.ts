@@ -2,6 +2,14 @@ import { toolProcessEnvironment } from '../../scripts/tool-inputs.ts'
 import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import type { RealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import { bindWorkerTool } from '../../scripts/worker-tool.ts'
+import {
+  datasetDigest,
+  sameDescriptor,
+  samePath,
+  type RestoreDatasetAuthorityRecord,
+} from '../../scripts/restore-dataset-record.ts'
+import { evidenceDirectory, evidenceFile } from '../../scripts/restore-verification.ts'
+import { parseJson } from '../../scripts/resource-render/json.ts'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
@@ -19,7 +27,9 @@ interface ExportArtifactReceipt {
 }
 
 interface ArtifactInspectionDependencies {
-  binding?: Pick<RealBrowserEnvironment, 'backendDir' | 'runtimeDir' | 'workerTool'>
+  binding?: Pick<RealBrowserEnvironment, 'backendDir' | 'runtimeDir' | 'workerTool'> &
+    Partial<Pick<RealBrowserEnvironment, 'restore'>>
+  authority?: RestoreDatasetAuthorityRecord
   environment?: NodeJS.ProcessEnv
   execute?: (invocation: ReturnType<typeof artifactInspectionInvocation>) => Promise<string>
 }
@@ -65,10 +75,11 @@ export function verifyDownloadedExportContent(
   receiptJson: string,
   expectedJobId: string,
   content: Uint8Array,
+  authority?: RestoreDatasetAuthorityRecord,
 ): void {
   let receipt: unknown
   try {
-    receipt = JSON.parse(receiptJson)
+    receipt = parseJson(receiptJson)
   } catch {
     throw new Error('导出对象收据不是有效 JSON')
   }
@@ -81,10 +92,16 @@ export function verifyDownloadedExportContent(
       'file_id',
       'job_id',
       'key',
+      ...(authority ? ['runtime_sha256'] : []),
       'scope_id',
       'server_uuid',
       'sha256',
+      ...(authority ? ['target_plan_sha256'] : []),
     ]) ||
+    (authority &&
+      (receipt.runtime_sha256 !== authority.runtime.sha256 ||
+        receipt.target_plan_sha256 !== authority.target_plan.sha256 ||
+        receipt.scope_id !== authority.target.scope_id)) ||
     receipt.job_id !== expectedJobId ||
     !snowflakeId(receipt.job_id) ||
     !snowflakeId(receipt.file_id) ||
@@ -115,11 +132,46 @@ export function verifyDownloadedExportContent(
   }
 }
 
+type ArtifactBinding = NonNullable<ArtifactInspectionDependencies['binding']>
+
+function verifyArtifactInputs(
+  binding: ArtifactBinding,
+  receipt: string,
+  authority?: RestoreDatasetAuthorityRecord,
+): void {
+  const restore = binding.restore
+  if (!restore && !authority) return
+  if (!restore || !authority) throw new Error('恢复对象验收缺少运行绑定或预检权威')
+  const coordinator = evidenceDirectory(restore.coordinatorDir, '恢复协调目录')
+  const output = evidenceDirectory(binding.runtimeDir, '恢复对象收据目录')
+  const relative = path.relative(path.join(coordinator, '.local-tests'), output)
+  if (
+    !relative ||
+    path.isAbsolute(relative) ||
+    relative.split(path.sep).includes('..') ||
+    !samePath(path.dirname(receipt), output)
+  )
+    throw new Error('恢复对象收据必须位于协调根 .local-tests 下的独立目录')
+  for (const [file, expected, label] of [
+    [restore.runtimeReceipt, authority.runtime, '恢复运行收据'],
+    [restore.targetPlan, authority.target_plan, '恢复目标计划'],
+  ] as const) {
+    const original = evidenceFile(file, label)
+    if (samePath(original.path, receipt)) throw new Error('恢复对象收据不得覆盖登记原件')
+    sameDescriptor(
+      { path: original.path, bytes: original.bytes.length, sha256: datasetDigest(original.bytes) },
+      expected,
+      label,
+    )
+  }
+}
+
 function artifactInspectionArguments(
   runtime: string,
   operation: ArtifactInspectionOperation,
   jobId: string,
   receipt: string,
+  restore: ArtifactBinding['restore'],
 ): string[] {
   return [
     'check',
@@ -133,13 +185,15 @@ function artifactInspectionArguments(
     jobId,
     '--receipt',
     receipt,
+    ...(restore
+      ? ['--restore-runtime', restore.runtimeReceipt, '--target-plan', restore.targetPlan]
+      : []),
   ]
 }
 
 function artifactInspectionInvocation(
   executable: string,
-  backend: string,
-  runtime: string,
+  binding: ArtifactBinding,
   operation: ArtifactInspectionOperation,
   jobId: string,
   receipt: string,
@@ -147,9 +201,15 @@ function artifactInspectionInvocation(
 ) {
   return {
     executable,
-    arguments: artifactInspectionArguments(runtime, operation, jobId, receipt),
+    arguments: artifactInspectionArguments(
+      binding.runtimeDir,
+      operation,
+      jobId,
+      receipt,
+      binding.restore,
+    ),
     options: {
-      cwd: backend,
+      cwd: binding.restore?.coordinatorDir ?? binding.backendDir,
       encoding: 'utf8' as const,
       env: { ...toolProcessEnvironment(environment), APP_ENV: 'test' },
       maxBuffer: 64 * 1024,
@@ -176,11 +236,11 @@ export async function inspectExportArtifact(
     throw new Error('对象清理验收的任务或收据路径无效')
   }
   const binding = dependencies.binding ?? loadRealBrowserEnvironment()
+  verifyArtifactInputs(binding, receipt, dependencies.authority)
   const tool = bindWorkerTool(binding.workerTool)
   const invocation = artifactInspectionInvocation(
     tool.executable,
-    binding.backendDir,
-    binding.runtimeDir,
+    binding,
     operation,
     jobId,
     path.resolve(receipt),
@@ -204,5 +264,6 @@ export async function inspectExportArtifact(
     throw error
   }
   if (!outcome.ok) throw outcome.error
+  verifyArtifactInputs(binding, receipt, dependencies.authority)
   return outcome.value
 }

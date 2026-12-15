@@ -54,7 +54,7 @@ corepack pnpm dev
 
 API 前缀继续只由 OpenAPI 生成的 `apiPrefix.generated.json` 提供。浏览器包仅包含 `{apiOrigin}` 公开投影，不能放入密码、E2E、恢复或契约工具凭据。
 
-`config/tools.json` 的默认值是公开空对象 `{}`。需要选择另一份公开应用配置时，可在该文件的 `application_config_dir` 中填写工作树外的目录，例如 `{"application_config_dir":"D:/deployments/ryframe/frontend-config"}`。相对路径从前端根解析，公开配置只填写可交付给浏览器的信息。框架维护验收可选用优先级更高的 `.local-tests/frontend-tools.json`。两份工具文件都可缺省，存在但内容无效时会报错。
+`config/tools.json` 的默认值是公开空对象 `{}`。需要选择另一份公开应用配置时，可在该文件的 `application_config_dir` 中填写工作树外的目录，例如 `{"application_config_dir":"D:/deployments/ryframe/frontend-config"}`。相对路径从前端根解析，公开配置只填写可交付给浏览器的信息。框架维护验收可选用优先级更高的 `.local-tests/frontend-tools.json`。两份工具文件都可缺省，存在但内容无效时会报错。请勿提交本机路径或私有凭据。使用 `--source-commit` 构建时，工作树必须干净，包括 `config/tools.json` 在内的受版本控制文件必须与指定提交一致。
 
 ```powershell
 $env:APP_ENV = "prod"
@@ -168,7 +168,7 @@ corepack pnpm check --stage browser --real --fixture business --server preview -
 
 业务测试前后，报告器重新绑定 `real_browser.workerTool`，在已登记的协调后端目录执行该程序的 `check recovery runtime verify`，核对运行收据、三端运行身份和完整前端产物。每次原生调用前后复核工具绑定。测试收据分别记录协调后端、核验源码与前端测试 runner 的根目录和提交，业务证明绑定该收据摘要；`verifier_sha` 指向核验源码提交。使用 `cargo xtask data restore verify`，通过 `--coordinator-root` 和 `--coordinator-sha` 绑定原协调证据，由登记的核验源码独立核验。
 
-双侧恢复比较的 B0 基线使用原前端提交 `0087ea2ecf62530d042b9e52f5c950fb34c66d78`。测试 runner 通过同一恢复入口读取后端运行收据中登记的 `restore-legacy-b0-frontend-build`，由后端原生核验绑定目标计划、原基线来源和完整构建产物。B1 和普通正式前端构建仍使用 v3 构建收据。
+双侧恢复比较的 B0 基线使用原前端提交 `0087ea2ecf62530d042b9e52f5c950fb34c66d78`。测试 runner 通过同一恢复入口读取后端运行收据中登记的 `restore-legacy-b0-frontend-build`，由后端原生核验绑定目标计划、原基线来源和完整构建产物。B1 及其他使用 `--real` 的恢复构建会签发 v3 构建收据。普通发布构建核验精确源码身份，不签发恢复构建收据。
 
 统一检查通过 `scripts/run-browser.ts` 传递 CLI 选项，在固定忽略路径 `.local-tests/browser-control.json` 独占登记控制器、代次、工具文件摘要和无凭据参数。工具文件运行期间漂移即失败；任务结束只清理自己未被替换的控制文件，异常遗留文件须先核查任务身份。`--plan` 只显示任务，不创建控制文件或启动进程。旧项目环境变量与浏览器通道环境覆盖不再读取；`APP_ENV` 继续只选择应用配置，操作系统与第三方工具环境仍可使用。
 

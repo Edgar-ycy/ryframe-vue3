@@ -14,6 +14,8 @@ RyFrame 的 Vue 3 管理端让管理员在同一界面管理用户、为角色�
 
 先安装 `.node-version` 指定的 Node.js，并确认 Corepack 可用；缺少 Corepack 时按 [Corepack 官方安装说明](https://github.com/nodejs/corepack#how-to-install)安装。进入前端仓库根目录后，先运行下列版本核对命令：Node.js 应与 `.node-version` 一致，pnpm 应与 `package.json#packageManager` 固定版本一致。随后通过 Corepack 安装锁定依赖并启动开发服务器。
 
+构建工具从当前 Node.js 的安装目录加载 Corepack。以 `node -p "process.execPath"` 输出的可执行文件所在目录为基准，Windows 上应有 `node_modules/corepack/dist/corepack.js`，Linux 上应有 `../lib/node_modules/corepack/dist/corepack.js`。若缺失，请在同一 Node.js 安装前缀下安装 Corepack。仅在其他目录提供可用的 Corepack 命令仍会导致构建失败。
+
 ```bash
 node --version
 corepack --version
@@ -106,7 +108,7 @@ Windows 首次运行需要录像的浏览器验收前，先执行 `corepack pnpm
 
 ### 框架维护验收
 
-下列真实浏览器验收配置使用已登记的隔离运行环境。工具读取 `config/tools.json` 及优先级更高的维护验收文件 `.local-tests/frontend-tools.json`，顶层字段按文件覆盖，嵌套配置整体替换。实际账号、密码和本机路径只放在后者。示例数值须与所绑定后端的实际限流配置一致：
+下列真实浏览器验收配置使用已登记的隔离运行环境。工具读取 `config/tools.json` 及优先级更高的维护验收文件 `.local-tests/frontend-tools.json`，顶层字段按文件覆盖，嵌套配置整体替换。浏览器工具和契约同步工具要求公共文件省略 `real_browser` 或将其设为 `{}`，即使维护验收文件会覆盖该节也一样。完整的真实浏览器配置只放在后者。示例数值须与所绑定后端的实际限流配置一致：
 
 ```json
 {

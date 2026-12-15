@@ -33,6 +33,13 @@ export function loadToolInputs(root: string): {
     ) {
       throw new Error('前端工具配置字段无效；请核对工具配置结构')
     }
+    if (input.source.path === 'config/tools.json' && Object.hasOwn(input.value, 'real_browser')) {
+      toolObject(
+        input.value.real_browser,
+        [],
+        'config/tools.json 的 real_browser 只允许空对象，请移除公共文件中的该节并使用私有维护配置；',
+      )
+    }
     Object.assign(value, input.value)
   }
   inputs.forEach((file, index) =>

@@ -14,6 +14,8 @@ Use the `v1.0.0` frontend with the matching RyFrame backend version. If you used
 
 First install the Node.js version specified by `.node-version` and ensure Corepack is available. If Corepack is missing, follow the [official Corepack installation instructions](https://github.com/nodejs/corepack#how-to-install). From the frontend repository root, run the version checks below: Node.js must match `.node-version`, and pnpm must match the version pinned by `package.json#packageManager`. Then use Corepack to install locked dependencies and start the development server.
 
+The build loads Corepack from the current Node.js installation. Relative to the directory containing the executable printed by `node -p "process.execPath"`, check for `node_modules/corepack/dist/corepack.js` on Windows or `../lib/node_modules/corepack/dist/corepack.js` on Linux. If missing, install Corepack under the same Node.js installation prefix. A working Corepack command from another directory alone will still cause the build to fail.
+
 ```bash
 node --version
 corepack --version
@@ -103,7 +105,7 @@ Cross-repository consumer checks explicitly use `corepack pnpm check --stage con
 
 ### Framework maintainer acceptance
 
-The real-browser acceptance configuration below uses a registered isolated runtime. The tool reads `config/tools.json` and the higher-priority maintainer file `.local-tests/frontend-tools.json`. Top-level fields override earlier files, and nested sections are replaced as a whole. Keep actual accounts, passwords, and machine paths only in the latter file. The example limits must match the bound backend's actual configuration:
+The real-browser acceptance configuration below uses a registered isolated runtime. The tool reads `config/tools.json` and the higher-priority maintainer file `.local-tests/frontend-tools.json`. Top-level fields override earlier files, and nested sections are replaced as a whole. The browser and contract synchronization tools require the public file to omit `real_browser` or set it to `{}`, even when the maintainer file overrides that section. Keep the complete real-browser configuration only in the latter file. The example limits must match the bound backend's actual configuration:
 
 ```json
 {

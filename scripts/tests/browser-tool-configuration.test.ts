@@ -51,6 +51,35 @@ test('业务凭据由受管代理读取且公开绑定和控制文件均不包�
   assert.equal(readBrowserControl(root), undefined)
 })
 
+test('公开配置中的真实浏览器凭据即使被私有配置覆盖也拒绝且不回显', (t) => {
+  const { root, write, input } = configured(t)
+  write('config/tools.json', { real_browser: {} })
+  const close = createBrowserControl(root, { real: true })
+  try {
+    assert.deepEqual(loadRealBrowserEnvironment(root).workerTool, input.workerTool)
+  } finally {
+    close()
+  }
+  for (const section of [
+    { password: 'PRIVATE-SENTINEL' },
+    { restorePasswords: { tenant: 'PRIVATE-SENTINEL' } },
+    { workerTool: { root: 'PRIVATE-SENTINEL' } },
+    'PRIVATE-SENTINEL',
+  ]) {
+    write('config/tools.json', { real_browser: section })
+    assert.throws(
+      () => createBrowserControl(root, { real: true }),
+      (error) => {
+        assert.ok(error instanceof Error)
+        assert.match(error.message, /config\/tools\.json 的 real_browser/u)
+        assert.doesNotMatch(error.message, /PRIVATE-SENTINEL/u)
+        return true
+      },
+    )
+    assert.equal(readBrowserControl(root), undefined)
+  }
+})
+
 test('工具文件运行中漂移即失败，未知字段和坏 JSON 不回显凭据', (t) => {
   const { root, write, input } = configured(t)
   const close = createBrowserControl(root, { real: true })

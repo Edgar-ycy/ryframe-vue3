@@ -71,7 +71,7 @@ test('翻译脚本整行注释和参数占位符不改变实际命令', () => {
   assert.deepEqual(validateDocuments(files), [])
 })
 
-test('引用和列表围栏核对相同命令、允许翻译 shell 注释', () => {
+test('引用、列表围栏和缩进代码允许翻译注释，保留命令并按字面处理代码中的链接', () => {
   const pairs = [
     [
       '> 运行示例\n>\n> ```bash\n> # 启动\n> cargo serve\n> > output.txt\n> ```\n',
@@ -82,20 +82,6 @@ test('引用和列表围栏核对相同命令、允许翻译 shell 注释', () =
       '1. > ~~~bash\n   > # 启动\n   > cargo serve\n   > ~~~\n',
       '1. > ~~~bash\n   > # Start\n   > cargo serve\n   > ~~~\n',
     ],
-  ]
-  for (const [zh, en] of pairs) {
-    const files = fixture()
-    files.set('README.md', fixtureSource(files, 'README.md') + '\n' + zh)
-    const translated = fixtureSource(files, 'README.en.md') + '\n'
-    files.set('README.en.md', translated + en)
-    assert.deepEqual(validateDocuments(files), [])
-    files.set('README.en.md', translated + en.replace('cargo serve', 'cargo reset'))
-    assert.match(validateDocuments(files).join(), /代码示例不一致/u)
-  }
-})
-
-test('缩进代码和其中形似标题或链接的文字按代码示例比较', () => {
-  const pairs = [
     [
       '运行示例\n\n    cargo serve\n    # [literal](not-a-file.md)\n',
       'Example\n\n\tcargo serve\n\t# [literal](not-a-file.md)\n',

@@ -6,6 +6,7 @@ import {
   hex as validHex,
   type InventoryFile,
 } from './build-source-inventory.ts'
+import { parseJson } from './resource-render/json.ts'
 import { b0Adapter, b0AdapterEvidence } from './restore-b0-adapter.ts'
 
 type DocumentDescriptor = InventoryFile & { bytes: number }
@@ -40,9 +41,6 @@ const targetPlanFields = [
   'target_side',
   'reference_plan_sha256',
   'backup_receipt',
-  'comparison_sources',
-  'comparison_arm',
-  'comparison_arm_sha256',
   'arm_input',
   'fresh_target',
   'maintenance_execution',
@@ -51,6 +49,13 @@ const targetPlanFields = [
   'product_plan',
   'product_plan_sha256',
 ] as const
+const comparisonFields = [
+  ...targetPlanFields,
+  'comparison_sources',
+  'comparison_arm',
+  'comparison_arm_sha256',
+] as const
+const candidateFields = [...targetPlanFields, 'candidate_sources', 'candidate_arm_sha256'] as const
 const executionFields = [
   'roots',
   'backend_product_sha',
@@ -77,14 +82,31 @@ function parseTargetPlan(bytes: unknown) {
     bytes.byteLength > 16 * 1024 * 1024
   )
     throw new Error('恢复目标计划缺失或超过 16 MiB')
+  let value: unknown
   try {
-    const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
-    exactObject(value, targetPlanFields, '恢复目标计划字段缺失或包含未登记内容')
-    return value
+    value = parseJson(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith('恢复目标计划字段')) throw error
     throw new Error('恢复目标计划不是有效 UTF-8 JSON', { cause: error })
   }
+  const version = (value as { format_version?: unknown } | null)?.format_version
+  const fields = version === 2 ? candidateFields : comparisonFields
+  exactObject(value, fields, '恢复目标计划字段缺失或包含未登记内容')
+  if (version === 2) {
+    // 来源原件及 arm 内容由原生核验器按同一目标计划复核。
+    const source = documentDescriptor(value.candidate_sources, '独立候选来源')
+    if (
+      value.target_side !== 'candidate' ||
+      !Number.isSafeInteger(source.bytes) ||
+      source.path.includes('\0') ||
+      source.path.split(/[\\/]/u).includes('..') ||
+      !validHex(value.candidate_arm_sha256, 64) ||
+      !validHex(value.reference_plan_sha256, 64)
+    )
+      throw new Error('独立候选目标的侧别、来源或摘要无效')
+  } else if (version !== 1) {
+    throw new Error('恢复目标计划版本无效')
+  }
+  return value
 }
 
 function isInteger(value: unknown): value is number {
@@ -155,10 +177,10 @@ export function restoreRuntimeBinding({
   const expectedArm =
     target.target_side === 'base' ? 'b0' : target.target_side === 'candidate' ? 'b1' : null
   if (
-    target.format_version !== 1 ||
     target.kind !== 'restore-reference-target-plan' ||
     expectedArm === null ||
-    target.comparison_arm !== expectedArm ||
+    (target.format_version === 1 && target.comparison_arm !== expectedArm) ||
+    (target.format_version === 2 && execution.adapter !== null) ||
     !validHex(target.product_plan_sha256, 64) ||
     target.product_plan_sha256 !== canonicalDigest(productPlan) ||
     !isDeepStrictEqual(productPlan, record?.plan) ||

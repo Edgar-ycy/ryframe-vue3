@@ -20,11 +20,11 @@ type AdapterFixture = NonNullable<RuntimeFixture['targetPlan']['product_executio
   patch: { unknown?: boolean }
 }
 
-function verifyFixture(value: RuntimeFixture) {
+function verifyFixture(value: RuntimeFixture, targetPlan: unknown = value.targetPlan) {
   const expected = restoreRuntimeBinding({
     record: value.binding.record,
     manifest: value.binding.manifest,
-    targetPlanBytes: jsonBytes(value.targetPlan),
+    targetPlanBytes: jsonBytes(targetPlan),
     frontendEndpoint: value.runtime.endpoints.frontend,
   })
   const bytes = jsonBytes(value.runtime)
@@ -117,6 +117,50 @@ test('后端来源域按现行目录分类并保留历史 scripts 路径的产�
   assert.deepEqual(domains.product.api.files, [legacy, requirements])
   assert.deepEqual(domains.product.worker.files, [legacy, requirements])
   assert.deepEqual(domains.tools.files, [requirements, tool])
+})
+
+test('独立候选仅接受直建产品和完整的 v2 来源，不接受配对字段或跨侧适配', () => {
+  const value = restoreRuntimeFixture()
+  const plan = { ...value.targetPlan } as Record<string, unknown>
+  for (const key of ['comparison_sources', 'comparison_arm', 'comparison_arm_sha256']) {
+    delete plan[key]
+  }
+  const execution = value.targetPlan.product_execution
+  const source = {
+    path: execution.builds.frontend.path.replace('frontend-build.json', 'candidate-sources.json'),
+    bytes: 123,
+    sha256: '6'.repeat(64),
+  }
+  const target = {
+    ...plan,
+    format_version: 2,
+    candidate_sources: source,
+    candidate_arm_sha256: '5'.repeat(64),
+  }
+  const { expected, result } = verifyFixture(value, target)
+  assert.deepEqual(expected.authority, verifyFixture(value).expected.authority)
+  assert.equal(result.digest, sha256(value.runtimeBytes))
+  for (const mutation of [
+    { format_version: 1 },
+    { format_version: 3 },
+    { target_side: 'base' },
+    { comparison_arm: 'b1' },
+    { comparison_sources: source },
+    { comparison_arm_sha256: '5'.repeat(64) },
+    { candidate_sources: undefined },
+    { candidate_sources: { ...source, path: 'relative.json' } },
+    { candidate_sources: { ...source, bytes: 0 } },
+    { candidate_sources: { ...source, unknown: true } },
+    { candidate_sources: { ...source, sha256: 'bad' } },
+    { candidate_arm_sha256: 'bad' },
+    { reference_plan_sha256: 'bad' },
+    { product_execution: { ...execution, adapter: {} } },
+    { product_execution: { ...execution, backend_execution_sha: '9'.repeat(40) } },
+    { product_execution: { ...execution, frontend_sha: '8'.repeat(40) } },
+  ]) {
+    assert.throws(() => verifyFixture(value, { ...target, ...mutation }), /恢复|独立候选/u)
+  }
+  assert.throws(() => verifyFixture(value, { ...value.targetPlan, candidate_sources: source }))
 })
 
 test('历史前端构建只允许精确的 B0 基线目标', () => {

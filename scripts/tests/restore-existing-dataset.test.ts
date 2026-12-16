@@ -58,6 +58,7 @@ test('恢复已有数据仅调用一次登记工具，并将冻结权威完整�
       assert.deepEqual(options.env, toolProcessEnvironment())
       assert.equal(options.encoding, 'utf8')
       assert.equal(options.windowsHide, true)
+      assert.equal(options.stdio, 'pipe')
       assert.equal(options.timeout, 20 * 60_000)
       assert.equal(options.maxBuffer, 1024 * 1024)
       const input = JSON.parse(options.input as string)
@@ -166,6 +167,70 @@ test('已有数据子进程失败不泄露原始输出，也不重试', () => {
       error.cause === undefined,
   )
   assert.equal(calls, 1)
+})
+
+test('已有数据失败仅按完整单行协议报告固定阶段与终检，不泄露异常或重放', () => {
+  const input = existingInput(fixture())
+  const generic = '恢复已有数据核验失败。登录或注销可能已发生，请保留失败现场，禁止自动重放。'
+  function check(failure: unknown, suffix = '') {
+    let calls = 0
+    assert.throws(
+      () =>
+        verifyRestoredDataset(input, {
+          checkout: acceptCheckout,
+          execute: () => {
+            calls++
+            throw failure
+          },
+        }),
+      (error) =>
+        error instanceof Error &&
+        error.message === generic + suffix &&
+        error.cause === undefined &&
+        !error.stack?.includes('模拟凭据正文'),
+    )
+    assert.equal(calls, 1)
+  }
+
+  for (const [token, suffix] of [
+    ['input none\n', '输入校验。'],
+    ['lock lock\r\n', '控制锁。控制锁终检失败。'],
+    ['authority live\n', '数据权威核验。现场终检失败。'],
+    ['lineage none\n', '数据血缘核验。'],
+    ['live live+lock\r\n', '现场核验。现场终检和控制锁终检均失败。'],
+    ['receipt none\n', '收据核验。'],
+    ['output none\n', '结果输出。'],
+  ]) {
+    const stderr = 'RYFRAME_RESTORE_DATASET_V1 ' + token
+    check(Object.assign(new Error('模拟凭据正文'), { stderr }), '失败阶段为' + suffix)
+  }
+
+  const valid = 'RYFRAME_RESTORE_DATASET_V1 live none\n'
+  for (const stderr of [
+    valid.trimEnd(),
+    valid + '\n',
+    valid + valid,
+    '模拟凭据正文\n' + valid,
+    valid + '模拟凭据正文',
+    valid.replace('V1', 'V2'),
+    valid.replace('live', 'unknown'),
+    valid.replace('none', 'lock+live'),
+    valid.replace('live', 'ｌｉｖｅ'),
+    valid.replace(' none', '  none'),
+    Buffer.from(valid),
+    { toString: () => valid },
+  ]) {
+    check({ stderr })
+  }
+  check(null)
+  check(valid)
+  check({ stdout: valid })
+  check(Object.create({ stderr: valid }))
+  check({
+    get stderr() {
+      throw new Error('模拟凭据正文')
+    },
+  })
 })
 
 test('恢复已有数据拒绝错绑工具根及核验期间任一源码漂移', () => {

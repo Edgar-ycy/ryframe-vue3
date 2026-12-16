@@ -171,6 +171,45 @@ export function verifyRestoreDatasetAuthority(
   return deepFreeze({ authority, lineage: verified.lineage })
 }
 
+const verificationStages = new Map([
+  ['input', '输入校验'],
+  ['lock', '控制锁'],
+  ['authority', '数据权威核验'],
+  ['lineage', '数据血缘核验'],
+  ['live', '现场核验'],
+  ['receipt', '收据核验'],
+  ['output', '结果输出'],
+])
+const finalChecks = new Map([
+  ['none', ''],
+  ['live', '现场终检失败。'],
+  ['lock', '控制锁终检失败。'],
+  ['live+lock', '现场终检和控制锁终检均失败。'],
+])
+
+// 浏览器报告会序列化错误链，子进程异常及其 stdout、stderr 不能进入 cause。
+function verificationFailure(error: unknown): Error {
+  return new Error(verificationMessage(error))
+}
+
+function verificationMessage(error: unknown): string {
+  const generic = '恢复已有数据核验失败。登录或注销可能已发生，请保留失败现场，禁止自动重放。'
+  try {
+    if (!error || typeof error !== 'object' || Array.isArray(error)) return generic
+    // 只读取子进程错误本身的数据属性，不调用异常对象上的访问器或字符串转换。
+    const stderr: unknown = Object.getOwnPropertyDescriptor(error, 'stderr')?.value
+    if (typeof stderr !== 'string') return generic
+    const match = /^RYFRAME_RESTORE_DATASET_V1 ([a-z]+) ([a-z+]+)\r?\n$/u.exec(stderr)
+    if (!match) return generic
+    const stage = verificationStages.get(match[1])
+    const post = finalChecks.get(match[2])
+    if (!stage || post === undefined) return generic
+    return `${generic}失败阶段为${stage}。${post}`
+  } catch {
+    return generic
+  }
+}
+
 /** 使用已冻结权威核验登记目标的全部已有数据，登录和注销由 Rust 控制。 */
 export function verifyRestoredDataset(
   {
@@ -232,14 +271,15 @@ export function verifyRestoredDataset(
         }),
         encoding: 'utf8',
         windowsHide: true,
+        stdio: 'pipe',
         timeout: 20 * 60_000,
         maxBuffer: 1024 * 1024,
         env: toolProcessEnvironment(),
       },
       execute,
     )
-  } catch {
-    throw new Error('恢复已有数据核验失败。登录或注销可能已发生，请保留失败现场，禁止自动重放。')
+  } catch (error) {
+    throw verificationFailure(error)
   }
 
   checkout(coordinatorRoot, coordinatorSha, '恢复证明协调后端')

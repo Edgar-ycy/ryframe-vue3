@@ -101,8 +101,10 @@ function contractOnly(base: string, head: string) {
   )
 }
 
-function scope(base: string, head: string): PlanMode {
-  const diff = git(
+type Range = { mode: PlanMode; pinned: boolean; regular: boolean }
+
+function diffBetween(base: string, head: string) {
+  return git(
     'diff',
     '--raw',
     '-z',
@@ -116,12 +118,36 @@ function scope(base: string, head: string): PlanMode {
     head,
     '--',
   )
-  if (
-    /^:100644 100644 [0-9a-f]{40} [0-9a-f]{40} M\0openapi\/source\.json\0$/u.test(diff) &&
-    contractOnly(base, head)
+}
+
+const sourceChange = /:100644 100644 [0-9a-f]{40} [0-9a-f]{40} M\0openapi\/source\.json\0/u
+
+function scope(base: string, head: string): Range {
+  const diff = diffBetween(base, head)
+  const pinned = diff
+    .split('\0')
+    .some(
+      (file, index) =>
+        index % 2 === 1 && (file === 'openapi/source.json' || file === defaultOpenApiPath),
+    )
+  if (pinned && sourceAndProse(base, head, diff))
+    return {
+      mode: diff.match(sourceChange)?.[0] === diff ? 'contract-source' : 'full',
+      pinned,
+      regular: false,
+    }
+  const docs = onlyDocumentation(diff, base, head)
+  return { mode: docs ? 'docs' : 'full', pinned, regular: !docs }
+}
+
+// 完整身份构建不替代普通构建。仅在两者之间只改正式来源提交与说明时分段核对。
+function sourceAndProse(base: string, pinned: string, diff = diffBetween(base, pinned)) {
+  const rest = diff.replace(sourceChange, '')
+  return (
+    rest !== diff &&
+    (rest === '' || onlyDocumentation(rest, base, pinned)) &&
+    contractOnly(base, pinned)
   )
-    return 'contract-source'
-  return onlyDocumentation(diff, base, head) ? 'docs' : 'full'
 }
 
 function ancestor(base: string, head: string) {
@@ -130,10 +156,23 @@ function ancestor(base: string, head: string) {
   git('merge-base', '--is-ancestor', base, head)
 }
 
-async function planMode(): Promise<PlanMode> {
+type Plan = Range & { digest: string }
+
+function fallback(): Plan {
+  // main 推送无法确认历史时，不能排除此前漏掉了提交身份检查。
+  return {
+    mode: 'full',
+    digest: 'full',
+    regular: true,
+    pinned:
+      process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF === 'refs/heads/main',
+  }
+}
+
+async function resolvePlan(): Promise<Plan> {
   const { GITHUB_EVENT_NAME: event, GITHUB_EVENT_PATH: path, GITHUB_SHA: head } = process.env
   if (event !== 'push' || !path || !isSha(head) || process.env.GITHUB_REF !== 'refs/heads/main')
-    return 'full'
+    return fallback()
   try {
     const payload: unknown = JSON.parse(readFileSync(path, 'utf8'))
     const before = property(payload, 'before')
@@ -143,34 +182,56 @@ async function planMode(): Promise<PlanMode> {
       git('rev-parse', '--verify', 'HEAD^{commit}').trim() !== head ||
       git('rev-parse', '--is-shallow-repository').trim() !== 'false'
     )
-      return 'full'
+      return fallback()
     ancestor(before, head)
+    // 净差异可能抹掉本次回退、删除或改名，不能只审阅最早成功提交到 HEAD。
+    const immediate = scope(before, head)
+    let { pinned, regular } = immediate
     const proofs = await historicalBases(payload, head, historyToken)
-    const ranges = new Map<string, PlanMode>()
+    const ranges = new Map<string, Range>([[before, immediate]])
+    console.log('CI 本次范围', before, head, immediate)
+    const evidence = []
     for (const proof of proofs) {
-      if (!ranges.has(proof.sha)) {
-        ancestor(proof.sha, before)
-        ranges.set(proof.sha, scope(proof.sha, head))
+      let base = proof.sha
+      ancestor(base, before)
+      const later = proof.fullPinned
+      if (later) {
+        ancestor(base, later.sha)
+        ancestor(later.sha, before)
+        if (sourceAndProse(base, later.sha)) base = later.sha
       }
-      console.log(
-        'CI 累计范围',
-        proof.job,
-        proof.run,
-        proof.attempt,
-        proof.id,
-        proof.sha,
-        head,
-        ranges.get(proof.sha),
-      )
+      const cumulative = ranges.get(base) ?? scope(base, head)
+      ranges.set(base, cumulative)
+      pinned ||= cumulative.pinned
+      regular ||= cumulative.regular
+      const entry = { ...proof, base, scope: cumulative }
+      console.log('CI 累计范围', entry, head)
+      evidence.push(entry)
     }
-    if (git('rev-parse', '--verify', 'HEAD^{commit}').trim() !== head) return 'full'
-    const modes = new Set(ranges.values())
-    if (modes.size === 1 && modes.has('docs')) return 'docs'
-    if (modes.size === 1 && modes.has('contract-source')) return 'contract-source'
+    if (git('rev-parse', '--verify', 'HEAD^{commit}').trim() !== head) return fallback()
+    const mode = [...ranges.values()].every((range) => range.mode === immediate.mode)
+      ? immediate.mode
+      : 'full'
+    const digest = sha256(
+      JSON.stringify({
+        version: 1,
+        repository: process.env.GITHUB_REPOSITORY_ID,
+        run: process.env.GITHUB_RUN_ID,
+        attempt: process.env.GITHUB_RUN_ATTEMPT,
+        head,
+        before,
+        immediate,
+        mode,
+        pinned,
+        regular,
+        jobs: evidence,
+      }),
+    )
+    return { mode, digest, pinned, regular }
   } catch {
     console.warn('无法核实完整的累计 Git 范围与成功作业，本次执行完整门禁')
   }
-  return 'full'
+  return fallback()
 }
 
 async function verifySource() {
@@ -225,9 +286,19 @@ async function verifyRequired(raw: string | undefined): Promise<void> {
   }
 
   const plan = property(needs, 'plan')
-  const mode = property(property(plan, 'outputs'), 'mode')
-  if (property(plan, 'result') !== 'success' || mode !== (await planMode())) {
-    throw new Error('CI 计划未成功生成有效模式')
+  const outputs = property(plan, 'outputs')
+  const mode = property(outputs, 'mode')
+  const digest = property(outputs, 'scope_digest')
+  const expected = await resolvePlan()
+  const actual = mode === 'full' && digest === 'full' ? fallback() : expected
+  if (
+    property(plan, 'result') !== 'success' ||
+    property(outputs, 'pinned') !== String(actual.pinned) ||
+    property(outputs, 'regular') !== String(actual.regular) ||
+    mode !== actual.mode ||
+    digest !== actual.digest
+  ) {
+    throw new Error('CI 计划模式或累计范围证据与独立复核不符')
   }
 
   for (const job of jobIds) {
@@ -238,16 +309,16 @@ async function verifyRequired(raw: string | undefined): Promise<void> {
     const task = property(needs, job)
     if (
       required &&
-      (mode === 'contract-source' || job === 'static') &&
       (!isSha(process.env.GITHUB_SHA) ||
         property(property(task, 'outputs'), 'verified_commit') !== process.env.GITHUB_SHA)
     ) {
       throw new Error(`CI 任务 ${job} 未核验当前提交`)
     }
     const result = property(task, 'result')
-    if (result !== 'success' && (required || result !== 'skipped')) {
+    if (result !== (required ? 'success' : 'skipped')) {
       throw new Error(`CI 任务 ${job} 的结果无效：${result ?? '缺失'}`)
     }
+    console.log('CI 任务', job, required ? '本次执行' : '不适用', mode, digest)
   }
 }
 
@@ -258,7 +329,12 @@ try {
   if (command === 'plan') {
     const output = process.env.GITHUB_OUTPUT
     if (!output) throw new Error('缺少 GITHUB_OUTPUT')
-    appendFileSync(output, `mode=${await planMode()}\n`)
+    const { mode, digest, pinned, regular } = await resolvePlan()
+    console.log('CI 计划', mode, digest, { pinned, regular }, '不复用历史执行结果')
+    appendFileSync(
+      output,
+      `mode=${mode}\nscope_digest=${digest}\npinned=${pinned}\nregular=${regular}\n`,
+    )
   } else if (command === 'source') {
     await verifySource()
     if (process.env.GITHUB_OUTPUT)

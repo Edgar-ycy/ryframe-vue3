@@ -19,7 +19,16 @@ const checks = {
 
 type Job = keyof typeof checks
 type RecordValue = Record<string, unknown>
-export type Evidence = { job: Job; sha: string; run: number; attempt: number; id: number }
+type Execution = {
+  job: Job
+  sha: string
+  run: number
+  attempt: number
+  id: number
+  workflow: number
+  alsoPinned?: boolean
+}
+export type Evidence = Execution & { fullPinned?: Execution }
 
 const jobs = Object.keys(checks) as Job[]
 const allNames = new Set<string>([
@@ -123,7 +132,13 @@ function verifySteps(job: RecordValue, names: readonly string[], windows = false
   requireProof(next === names.length)
 }
 
-function collectJobs(response: RecordValue, run: Run, closed: number, found: Map<Job, Evidence>) {
+function collectJobs(
+  response: RecordValue,
+  run: Run,
+  closed: number,
+  found: Map<Job, Evidence>,
+  pinned: Map<Job, Execution>,
+) {
   requireProof(
     Array.isArray(response.jobs) &&
       positive(response.total_count) === allNames.size &&
@@ -157,36 +172,67 @@ function collectJobs(response: RecordValue, run: Run, closed: number, found: Map
   }
   verifySteps(record(byName.get('Plan')), ['Resolve CI scope'])
   verifySteps(record(byName.get('Required')), ['Validate required jobs'])
+  const current = new Map<Job, Execution>()
+  const identities = new Map<Job, Execution>()
   for (const key of jobs) {
-    if (found.has(key)) continue
     const [name, ...steps] = checks[key]
     const job = record(byName.get(name))
     if (job.conclusion === 'skipped') continue
+    const proof: Execution = {
+      job: key,
+      sha: run.sha,
+      run: run.id,
+      workflow: run.workflow,
+      attempt: run.attempt,
+      id: positive(job.id),
+    }
     // 来源专用的构建走另一组断言，不能用来证明完整构建步骤已执行。
     if (key === 'build' || key === 'windows-smoke') {
       const full = steps[steps.length - 1]
       requireProof(Array.isArray(job.steps))
       const matches = job.steps.map(record).filter((step) => step.name === full)
       requireProof(matches.length === 1)
-      if (matches[0].status === 'completed' && matches[0].conclusion === 'skipped') {
+      const identity =
+        key === 'build'
+          ? ['Build pinned source', 'Check build identity', 'Check pinned budget']
+          : ['Build pinned Windows source', 'Check Windows identity']
+      const inactive = matches[0].status === 'completed' && matches[0].conclusion === 'skipped'
+      const alsoPinned = job.steps
+        .map(record)
+        .some(
+          (step) =>
+            typeof step.name === 'string' &&
+            identity.includes(step.name) &&
+            step.conclusion !== 'skipped',
+        )
+      if (inactive || alsoPinned)
         verifySteps(
           job,
-          key === 'build'
-            ? ['Build pinned source', 'Check build identity', 'Check pinned budget']
-            : ['Check Windows contract', 'Build pinned Windows source', 'Check Windows identity'],
+          key === 'build' ? identity : ['Check Windows contract', ...identity],
           key === 'windows-smoke',
         )
+      if (!inactive && alsoPinned) proof.alsoPinned = true
+      if (inactive) {
+        identities.set(key, proof)
         continue
       }
     }
     verifySteps(job, steps, key === 'windows-smoke')
-    found.set(key, {
-      job: key,
-      sha: run.sha,
-      run: run.id,
-      attempt: run.attempt,
-      id: positive(job.id),
-    })
+    current.set(key, proof)
+  }
+  // 只有同轮两端均验明身份并实际完成静态、单测、浏览器，才另记为完整身份检查。
+  if (
+    identities.size === 2 &&
+    current.size === 3 &&
+    record(byName.get('Documentation (Node 24)')).conclusion === 'skipped' &&
+    !pinned.size &&
+    !found.has('build') &&
+    !found.has('windows-smoke')
+  ) {
+    for (const [key, proof] of identities) pinned.set(key, proof)
+  }
+  for (const [key, proof] of current) {
+    if (!found.has(key)) found.set(key, { ...proof, fullPinned: pinned.get(key) })
   }
 }
 
@@ -225,6 +271,7 @@ export async function historicalBases(
       String(current.number) === env.GITHUB_RUN_NUMBER,
   )
   const found = new Map<Job, Evidence>()
+  const pinned = new Map<Job, Execution>()
   const seen = new Set<number>()
   let last = Infinity
   let count: number | undefined
@@ -291,8 +338,15 @@ export async function historicalBases(
         'runs/' + run.id + '/attempts/' + run.attempt + '/jobs?per_page=100',
         token,
       )
-      collectJobs(response, run, closed, found)
-      if (found.size === jobs.length) return [...found.values()]
+      collectJobs(response, run, closed, found, pinned)
+      if (found.size === jobs.length) {
+        // 摘要按固定作业顺序计算，不依赖分页顺序或各作业的最近成功时间。
+        return jobs.map((key) => {
+          const proof = found.get(key)
+          requireProof(proof)
+          return proof
+        })
+      }
     }
     requireProof(seen.size < count)
   }

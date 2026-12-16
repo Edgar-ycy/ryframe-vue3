@@ -10,6 +10,7 @@ try {
 } catch {
   // 事件损坏时生产入口必须先回退，不能发起请求。
 }
+const bridge = scenario.get('bridge')
 const prior = scenario.get('prior') ?? payload.before
 const head = process.env.GITHUB_SHA ?? ''
 const repository = { full_name: 'Edgar-ycy/ryframe-vue3', id: 99 }
@@ -48,7 +49,10 @@ const assertions = [
 ]
 function tasks(id: number, sha: string) {
   const jobs = assertions.map(([name, ...steps], index) => {
-    const skip = index === 2 || (id === 2 && index === 4 && fault === 'skipped')
+    const skip =
+      (id === 3 && fault === 'source-only' && [4, 6].includes(index)) ||
+      index === 2 ||
+      (id === 2 && index === 4 && fault === 'skipped')
     return {
       name,
       id: id * 100 + index,
@@ -74,7 +78,26 @@ function tasks(id: number, sha: string) {
           })),
     }
   })
+  if (id === 3) {
+    for (const index of [5, 7]) {
+      const steps = jobs[index].steps
+      const full = steps[steps.length - 1]
+      if (fault !== 'dual' && fault !== 'dual-missing') full.conclusion = 'skipped'
+      const names =
+        index === 5
+          ? ['Build pinned source', 'Check build identity', 'Check pinned budget']
+          : ['Build pinned Windows source', 'Check Windows identity']
+      for (const name of names)
+        steps.push({ ...full, name, number: steps.length + 1, conclusion: 'success' })
+    }
+    if (fault === 'missing-budget' || fault === 'dual-missing') jobs[5].steps.pop()
+    if (fault === 'missing-identity') jobs[7].steps.pop()
+    if (fault === 'changed-pinned') jobs[5].id += 500
+  }
   switch (fault) {
+    case 'different-id':
+      jobs[4].id += 1000
+      break
     case 'missing-job':
       jobs.pop()
       break
@@ -125,9 +148,11 @@ globalThis.fetch = async (url, options) => {
     throw new Error('非预期的历史查询')
   }
   if (fault === 'unavailable') return new Response(null, { status: 503 })
-  const current = run(3, head, null)
+  const current = run(bridge ? 4 : 3, head, null)
   const base = run(1, prior, 'success')
-  if (url === prefix + 'runs/3') return Response.json(current)
+  if (url === prefix + 'runs/' + current.id) return Response.json(current)
+  if (bridge && url === prefix + 'runs/3/attempts/1/jobs?per_page=100')
+    return Response.json(tasks(3, payload.before))
   if (url === prefix + 'runs/1/attempts/1/jobs?per_page=100') return Response.json(tasks(1, prior))
   if (url === prefix + 'runs/2/attempts/1/jobs?per_page=100')
     return Response.json(tasks(2, payload.before))
@@ -146,8 +171,9 @@ globalThis.fetch = async (url, options) => {
   if (fault === 'duplicate-run') base.id = 3
   if (fault === 'no-success') base.conclusion = 'cancelled'
   const runs = [current]
+  if (bridge) runs.push(run(3, payload.before, 'success'))
   if (scenario.has('prior'))
-    runs.push(run(2, payload.before, fault === 'skipped' ? 'success' : 'cancelled'))
+    runs.push(run(2, bridge ?? payload.before, fault === 'skipped' ? 'success' : 'cancelled'))
   runs.push(base)
   return Response.json({
     total_count: runs.length + Number(fault === 'truncated'),

@@ -9,9 +9,20 @@ import test, { type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 type Mode = 'docs' | 'full' | 'contract-source'
-type JobResult = { result?: string; outputs?: { mode?: string; verified_commit?: string } }
+type JobResult = {
+  result?: string
+  outputs?: {
+    mode?: string
+    scope_digest?: string
+    pinned?: string
+    regular?: string
+    verified_commit?: string
+  }
+}
 type Needs = Record<string, JobResult> & {
-  plan: JobResult & { outputs: { mode?: string } }
+  plan: JobResult & {
+    outputs: { mode?: string; scope_digest?: string; pinned?: string; regular?: string }
+  }
 }
 
 const cli = fileURLToPath(new URL('../ci-plan.ts', import.meta.url))
@@ -22,7 +33,8 @@ const historyMock = (query: string) => [
   new URL('./ci-baseline-fixture.ts?' + query, import.meta.url).href,
 ]
 const fixtureSha = '1'.repeat(40)
-function context(sha: string, event: string) {
+function context(sha: string, event: string, query: string) {
+  const id = new URLSearchParams(query).has('bridge') ? '4' : '3'
   return {
     ...process.env,
     GH_TOKEN: event === 'push' ? 'offline' : '',
@@ -30,8 +42,8 @@ function context(sha: string, event: string) {
     GITHUB_REPOSITORY: 'Edgar-ycy/ryframe-vue3',
     GITHUB_REPOSITORY_ID: '99',
     GITHUB_RUN_ATTEMPT: '1',
-    GITHUB_RUN_ID: '3',
-    GITHUB_RUN_NUMBER: '3',
+    GITHUB_RUN_ID: id,
+    GITHUB_RUN_NUMBER: id,
     GITHUB_REF: 'refs/heads/main',
     GITHUB_WORKFLOW_REF: 'Edgar-ycy/ryframe-vue3/.github/workflows/ci.yml@refs/heads/main',
     GITHUB_WORKFLOW_SHA: sha,
@@ -86,7 +98,7 @@ function repository(t: TestContext) {
       cwd,
       encoding: 'utf8',
       env: {
-        ...context(sha, event),
+        ...context(sha, event, query),
         GITHUB_EVENT_PATH: eventPath,
         GITHUB_OUTPUT: output,
       },
@@ -118,7 +130,7 @@ function repository(t: TestContext) {
       cwd,
       encoding: 'utf8',
       env: {
-        ...context(head(), 'push'),
+        ...context(head(), 'push', mock),
         GITHUB_EVENT_PATH: eventPath,
         GITHUB_OUTPUT: join(directory, 'receipt.txt'),
         RYFRAME_CI_NEEDS: JSON.stringify(needs),
@@ -129,8 +141,32 @@ function repository(t: TestContext) {
   return { base, commit, git, head, plan, push, write, run, receipt }
 }
 
-function expectMode(actual: string, expected: Mode) {
-  assert.equal(actual, `existing=retained\nmode=${expected}\n`)
+function expectMode(
+  actual: string,
+  expected: Mode,
+  expectedPin?: boolean,
+  expectedRegular?: boolean,
+) {
+  const digest = actual.split('\n')[2]?.replace(/^scope_digest=/u, '') ?? ''
+  const selected = actual.split('\n')[3]?.replace(/^pinned=/u, '') ?? ''
+  const regular = actual.split('\n')[4]?.replace(/^regular=/u, '') ?? ''
+  assert.match(regular, /^(?:true|false)$/u)
+  if (
+    expectedRegular !== undefined ||
+    expected !== 'full' ||
+    selected === 'false' ||
+    digest === 'full'
+  )
+    assert.equal(regular, String(expectedRegular ?? expected === 'full'))
+  assert.match(selected, /^(?:true|false)$/u)
+  if (expectedPin !== undefined || expected !== 'full')
+    assert.equal(selected, String(expectedPin ?? expected === 'contract-source'))
+  assert.match(digest, expected === 'full' ? /^(?:full|[0-9a-f]{64})$/u : /^[0-9a-f]{64}$/u)
+  assert.equal(
+    actual,
+    `existing=retained\nmode=${expected}\nscope_digest=${digest}\npinned=${selected}\nregular=${regular}\n`,
+  )
+  return digest
 }
 
 test('push 核对实际检出，PR 缺少可信历史时执行完整门禁', (t) => {
@@ -266,15 +302,30 @@ test('标签、未知事件、无变更或不可核验的基线执行完整门�
   }
 })
 
-function successfulNeeds(mode: Mode, sha = fixtureSha): Needs {
+function successfulNeeds(
+  mode: Mode,
+  sha = fixtureSha,
+  digest = 'full',
+  pinned = mode === 'contract-source',
+  regular = mode === 'full' && (!pinned || digest === 'full'),
+): Needs {
   return {
-    plan: { result: 'success', outputs: { mode } },
-    documentation: { result: mode === 'docs' ? 'success' : 'skipped' },
+    plan: {
+      result: 'success',
+      outputs: { mode, scope_digest: digest, pinned: String(pinned), regular: String(regular) },
+    },
+    documentation: {
+      result: mode === 'docs' ? 'success' : 'skipped',
+      outputs: mode === 'docs' ? { verified_commit: sha } : {},
+    },
     ...Object.fromEntries(
       fullJobs.map((job) => [
         job,
         {
-          outputs: job === 'static' ? { verified_commit: sha } : {},
+          outputs:
+            mode === 'full' || (mode === 'contract-source' && !['unit', 'browser'].includes(job))
+              ? { verified_commit: sha }
+              : {},
           result:
             mode === 'full' || (mode === 'contract-source' && !['unit', 'browser'].includes(job))
               ? 'success'
@@ -300,20 +351,28 @@ function required(needs: Needs | null) {
 test('Required 接受两个计划中所有必需任务成功', (t) => {
   const repo = repository(t)
   repo.write('README.md', 'new')
-  repo.commit()
+  const head = repo.commit()
+  const hash = expectMode(repo.plan('push', repo.push()), 'docs')
   for (const mode of ['docs', 'full'] as const) {
     const result =
       mode === 'docs'
-        ? repo.run('required', repo.base, successfulNeeds(mode))
+        ? repo.run('required', repo.base, successfulNeeds(mode, head, hash))
         : required(successfulNeeds(mode))
     assert.equal(result.status, 0, result.stderr)
   }
-  const skipped = successfulNeeds('docs')
+  const skipped = successfulNeeds('docs', head, hash)
   skipped.documentation.result = 'skipped'
   assert.equal(repo.run('required', repo.base, skipped).status, 1)
-  const allRan = successfulNeeds('docs')
+  const allRan = successfulNeeds('docs', head, hash)
   allRan.static.result = 'success'
-  assert.equal(repo.run('required', repo.base, allRan).status, 0)
+  assert.equal(repo.run('required', repo.base, allRan).status, 1)
+  const missing = successfulNeeds('docs', head, hash)
+  delete missing.documentation.outputs
+  assert.equal(repo.run('required', repo.base, missing).status, 1)
+  const fallback = successfulNeeds('full', head, 'full', true)
+  assert.equal(repo.run('required', repo.base, fallback).status, 0)
+  fallback.browser.result = 'skipped'
+  assert.equal(repo.run('required', repo.base, fallback).status, 1)
 })
 
 test('Required 拒绝计划失败、漏传、必需任务漏跑或无效结果', () => {
@@ -396,7 +455,7 @@ test('仅正式来源提交变化时独立核对上游、两端构建和 Require
   const commit = 'b'.repeat(40)
   repo.write(file, source(commit))
   const head = repo.commit()
-  expectMode(repo.plan('push', repo.push(before)), 'contract-source')
+  const digest = expectMode(repo.plan('push', repo.push(before)), 'contract-source')
   expectMode(repo.plan('pull_request', { pull_request: { base: { sha: before } } }), 'full')
   expectMode(repo.plan('push', repo.push(before, head, 'refs/tags/v1.0.0')), 'full')
   expectMode(repo.plan('workflow_dispatch', repo.push(before)), 'full')
@@ -408,9 +467,25 @@ test('仅正式来源提交变化时独立核对上游、两端构建和 Require
   assert.equal(repo.run('artifact', before).status, 0)
   repo.write('dist/build-identity.json', JSON.stringify({ frontend_commit: before }))
   assert.equal(repo.run('artifact', before).status, 1)
-  const needs = successfulNeeds('contract-source')
-  for (const job of ['static', 'build', 'windows-smoke'])
-    needs[job].outputs = { verified_commit: head }
+  const needs = successfulNeeds('contract-source', head, digest)
+  assert.equal(repo.run('required', before, successfulNeeds('full', head)).status, 1)
+  const forced = expectMode(
+    repo.plan('push', repo.push(before), head, 'fault=unavailable'),
+    'full',
+    true,
+  )
+  assert.equal(forced, 'full')
+  const fullPinned = successfulNeeds('full', head, forced, true)
+  assert.equal(repo.run('required', before, fullPinned, 'fault=unavailable').status, 0)
+  assert.equal(repo.run('required', before, fullPinned).status, 0)
+  fullPinned.plan.outputs.regular = 'false'
+  assert.equal(repo.run('required', before, fullPinned).status, 1)
+  fullPinned.plan.outputs.regular = 'true'
+  delete fullPinned.build.outputs
+  assert.equal(repo.run('required', before, fullPinned).status, 1)
+  for (const job of ['unit', 'browser']) {
+    assert.equal(repo.run('required', before, { ...needs, [job]: { result: 'success' } }).status, 1)
+  }
   assert.equal(repo.run('required', before, needs).status, 0)
   assert.equal(repo.run('required', before, successfulNeeds('docs')).status, 1)
   for (const name of ['static', 'build', 'windows-smoke']) {
@@ -474,9 +549,16 @@ test('A 成功 B 代码、改名或未知输入后取消，C 只改说明不能�
     repo.write('README.md', 'description only\n')
     const head = repo.commit()
     const query = 'prior=' + repo.base + (kind === 'skipped' ? '&fault=skipped' : '')
-    expectMode(repo.plan('push', repo.push(before), head, query), 'full')
-    assert.equal(repo.run('required', before, successfulNeeds('docs'), query).status, 1)
-    assert.equal(repo.run('required', before, successfulNeeds('full', head), query).status, 0)
+    const digest = expectMode(repo.plan('push', repo.push(before), head, query), 'full')
+    const single = expectMode(repo.plan('push', repo.push(before)), 'docs')
+    assert.equal(
+      repo.run('required', before, successfulNeeds('docs', head, single), query).status,
+      1,
+    )
+    assert.equal(
+      repo.run('required', before, successfulNeeds('full', head, digest), query).status,
+      0,
+    )
   }
 })
 
@@ -499,10 +581,53 @@ test('上次只改来源但取消，本次仅改文档仍须实际获取对应�
   const b = repo.commit()
   repo.write('README.md', 'only documentation\n')
   const head = repo.commit()
-  expectMode(repo.plan('push', repo.push(b), head, 'prior=' + a), 'full')
+  const prior = 'prior=' + a
+  const digest = expectMode(repo.plan('push', repo.push(b), head, prior), 'full', true, false)
+  assert.notEqual(digest, 'full')
+  assert.equal(
+    repo.run('required', b, successfulNeeds('full', head, digest, true), prior).status,
+    0,
+  )
+  assert.equal(
+    repo.run('required', b, successfulNeeds('full', head, digest, false), prior).status,
+    1,
+  )
   assert.equal(repo.run('source', b, undefined, 'drift').status, 1)
   assert.equal(repo.run('source', b, undefined, 'match').status, 0)
   assert.equal(repo.receipt().trim(), 'verified_commit=' + head)
+  // A 普通成功，B 改来源后取消，C 全量并锁定来源。D 仅改说明。
+  repo.write('README.md', 'another note\n')
+  const d = repo.commit()
+  const bridge = prior + '&bridge=' + b
+  const docs = expectMode(repo.plan('push', repo.push(head), d, bridge), 'docs')
+  const needs = successfulNeeds('docs', d, docs)
+  assert.equal(repo.run('required', head, needs, bridge).status, 0)
+  assert.equal(repo.run('required', head, needs, bridge + '&fault=changed-pinned').status, 1)
+  expectMode(repo.plan('push', repo.push(head), d, bridge + '&fault=source-only'), 'full', true)
+  for (const fault of ['missing-budget', 'missing-identity']) {
+    assert.equal(
+      expectMode(repo.plan('push', repo.push(head), d, bridge + '&fault=' + fault), 'full'),
+      'full',
+    )
+  }
+  repo.write(source, pin('c'))
+  const next = repo.commit()
+  expectMode(repo.plan('push', repo.push(d), next, bridge), 'contract-source', true)
+  repo.write('src/index.ts', 'export const value = 2\n')
+  const changed = repo.commit()
+  repo.write('README.md', 'business change within previous interval\n')
+  const latest = repo.commit()
+  expectMode(repo.plan('push', repo.push(changed), latest, bridge), 'full', true, true)
+  expectMode(repo.plan('push', repo.push(changed), latest, bridge + '&fault=dual'), 'docs')
+  assert.equal(
+    expectMode(
+      repo.plan('push', repo.push(changed), latest, bridge + '&fault=dual-missing'),
+      'full',
+      true,
+      true,
+    ),
+    'full',
+  )
 })
 
 test('不完整、非本仓或缺少实际成功步骤的历史均回退完整门禁', (t) => {
@@ -531,7 +656,54 @@ test('不完整、非本仓或缺少实际成功步骤的历史均回退完整�
     'required',
     'duplicate-step',
   ]) {
-    expectMode(repo.plan('push', repo.push(), repo.head(), 'fault=' + fault), 'full')
+    assert.equal(
+      expectMode(repo.plan('push', repo.push(), repo.head(), 'fault=' + fault), 'full', true, true),
+      'full',
+    )
   }
-  assert.equal(repo.run('required', repo.base, successfulNeeds('docs'), 'fault=source').status, 1)
+  const fallback = successfulNeeds('full', repo.head(), 'full', true, true)
+  assert.equal(repo.run('required', repo.base, fallback, 'fault=unavailable').status, 0)
+  fallback.plan.outputs.pinned = 'false'
+  assert.equal(repo.run('required', repo.base, fallback, 'fault=unavailable').status, 1)
+  const digest = expectMode(repo.plan('push', repo.push()), 'docs')
+  assert.equal(
+    repo.run('required', repo.base, successfulNeeds('docs', repo.head(), digest), 'fault=source')
+      .status,
+    1,
+  )
+})
+
+test('B 改动后取消，C 撤销代码并改文档时保留本次执行范围', (t) => {
+  const repo = repository(t)
+  repo.write('src/index.ts', 'export const value = 1\n')
+  const b = repo.commit()
+  repo.write('src/index.ts', 'export const value = 0\n')
+  repo.write('README.md', 'description only\n')
+  const c = repo.commit()
+  const prior = 'prior=' + repo.base
+  const net = expectMode(repo.plan('push', repo.push(repo.base)), 'docs')
+  const digest = expectMode(repo.plan('push', repo.push(b), c, prior), 'full')
+  assert.notEqual(digest, 'full')
+  assert.equal(repo.run('required', b, successfulNeeds('docs', c, net), prior).status, 1)
+  assert.equal(repo.run('required', b, successfulNeeds('full', c, digest), prior).status, 0)
+})
+
+test('Required 拒绝模式相同但成功作业或摘要不同的计划', (t) => {
+  const repo = repository(t)
+  repo.write('README.md', 'second\n')
+  const b = repo.commit()
+  repo.write('README.md', 'third\n')
+  const c = repo.commit()
+  const query = 'prior=' + repo.base
+  const digest = expectMode(repo.plan('push', repo.push(b), c, query), 'docs')
+  const drift = query + '&fault=different-id'
+  const other = expectMode(repo.plan('push', repo.push(b), c, drift), 'docs')
+  assert.notEqual(digest, other)
+  const needs = successfulNeeds('docs', c, digest)
+  assert.equal(repo.run('required', b, needs, query).status, 0)
+  assert.equal(repo.run('required', b, needs, drift).status, 1)
+  for (const bad of [undefined, 'full', '1'.repeat(64)]) {
+    needs.plan.outputs.scope_digest = bad
+    assert.equal(repo.run('required', b, needs, query).status, 1)
+  }
 })

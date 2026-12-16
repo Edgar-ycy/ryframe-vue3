@@ -147,7 +147,11 @@ Pinia 适合主题、标签页和客户端投影等跨页面状态。登录、�
 单测覆盖率及生产构建，`--plan` 只展示同一任务图。独立阶段使用 `--stage contract|static|unit|build|browser`。
 `corepack pnpm generate --check` 只读检查派生文件，显式 `--write` 才更新；后端契约同步使用上述正式入口。
 
-[CI 工作流](.github/workflows/ci.yml) 对发往 `main` 的拉取请求、手动运行和匹配 `v*.*.*` 的版本标签执行完整检查，浏览器检查单独运行。验证正式候选时，请在候选的精确提交上手动运行完整 CI。
+[CI 工作流](.github/workflows/ci.yml) 对手动运行和匹配 `v*.*.*` 的版本标签执行完整检查，浏览器检查单独运行。验证正式候选时，请在候选的精确提交上手动运行完整 CI。
+
+发往 `main` 的拉取请求默认执行完整检查。仅在同仓请求触发 `opened`、`reopened` 或 `synchronize` 时，CI 才会考虑只检查说明文字。正式工作流、事件和 `refs/pull/N/merge` 必须一致，完整检出的合并提交必须依次以目标提交和请求分支头为双亲。从目标提交到合并结果、从共同祖先到请求分支头，两段差异都只能修改说明文字。
+
+CI 还会匿名查询 GitHub Actions，核对当前请求与运行记录，并确认同一工作流在当前运行开始前已对该目标提交的 `main` 推送完成全量检查。规划、来源核验、静态检查、单测、构建、浏览器、Windows 和 Required 必须在同一轮实际通过。无法读取记录、证据不全或任一条件不符时，CI 执行完整检查。
 
 普通推送到 `main` 时，CI 同时检查本次推送和各项作业上次成功以来的累计变更。上次推送取消后，即使这次只补充说明，之前尚未验证的代码仍会触发检查。
 
@@ -155,7 +159,7 @@ Pinia 适合主题、标签页和客户端投影等跨页面状态。登录、�
 - 仅更新 `openapi/source.json` 中的 `backend_commit` 时，`contract-source` 模式核对后端提交的 OpenAPI 原始字节、生成契约和静态规则，重新构建 Linux 和 Windows 产物，核验提交身份及 Linux 包体预算，省去单测和浏览器检查。
 - 混合改动或范围不明确时，CI 执行完整检查。涉及契约来源时，两端还需核验产物身份。若无法核实历史范围，两端会分别执行普通构建和指定提交的构建。
 
-Required 独立复核范围、证据摘要和实际结果。必需项失败、取消或漏跑都会阻止检查通过。
+Required 独立重算检查范围，复核证据摘要和实际结果。已选择的完整检查不会降级。精简检查的依据失效，或必需项失败、取消或漏跑，都会阻止检查通过。
 
 `--consumer-context <file>` 仅用于 contract/full。`scripts/consumer-context.ts` 严格读取 UTF-8 JSON v1 的六字段协议：`format_version`、`arguments`、`backend_root`、`frontend_root`、`origin_tool_binding`、`tool_configuration`；拒绝重复、未知及旧解释器字段，前端根必须等于当前工作目录。五对参数继续校验消费契约，来源绑定固定为后端 `.local-tests/frontend-origin-tool.json`，工具配置按后端实际存在的 `config/tools.toml`、`.local-tests/tools.toml` 排序绑定。配置、上下文、来源绑定和来源路径拒绝 ParentDir、链接和祖先重解析点；任务前后核对上下文摘要、绑定字节数/摘要、配置存在性集合/摘要，以及实际程序身份/SHA。Node 严格解析并完整保留固定来源数组，不在高频钩子逐文件扫描；完整来源内容、集合和编译根由父 Rust 持续读保护及原生入口前后复核，前端不改写绑定。带上下文的任务图为 contract→consumer-proof；full 继续执行原有静态、unit 和构建任务。`--plan` 只展示相同任务图，不读上下文或派生进程。普通单仓 unit/contract/full 不读取后端绑定。
 

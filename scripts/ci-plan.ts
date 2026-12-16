@@ -8,7 +8,7 @@ import {
   validateMetadata,
   verifyLocalContractState,
 } from './api-contract-state.ts'
-import { historicalBases } from './ci-baseline.ts'
+import { historicalBases, pullBaseEvidence, pullIdentity } from './ci-baseline.ts'
 import { markdown } from './documentation-markdown.ts'
 
 const historyToken = process.env.GH_TOKEN
@@ -169,20 +169,54 @@ function fallback(): Plan {
   }
 }
 
+async function pullPlan(payload: unknown, merge: string): Promise<Plan> {
+  if (historyToken) return fallback()
+  const pull = pullIdentity(payload, merge)
+  if (
+    !isSha(pull.base) ||
+    !isSha(pull.head) ||
+    git('rev-list', '--parents', '-1', 'HEAD').trim() !== [merge, pull.base, pull.head].join(' ')
+  )
+    return fallback()
+  // 分支上的改动有可能已被 main 吸收，也可能在合并时重新引入；两段都须为纯说明。
+  const common = git('merge-base', '--all', pull.base, pull.head).trim()
+  if (!isSha(common)) return fallback()
+  const merged = diffBetween(pull.base, merge)
+  const proposed = diffBetween(common, pull.head)
+  if (
+    !onlyDocumentation(merged, pull.base, merge) ||
+    !onlyDocumentation(proposed, common, pull.head)
+  )
+    return fallback()
+  const evidence = await pullBaseEvidence(pull)
+  const digest = sha256(
+    JSON.stringify({
+      version: 1,
+      repository: process.env.GITHUB_REPOSITORY_ID,
+      common,
+      merged: sha256(merged),
+      proposed: sha256(proposed),
+      evidence,
+    }),
+  )
+  console.log('同仓 PR 两段均为纯说明，基线全量作业已核对', common, evidence)
+  return { mode: 'docs', pinned: false, regular: false, digest }
+}
+
 async function resolvePlan(): Promise<Plan> {
   const { GITHUB_EVENT_NAME: event, GITHUB_EVENT_PATH: path, GITHUB_SHA: head } = process.env
-  if (event !== 'push' || !path || !isSha(head) || process.env.GITHUB_REF !== 'refs/heads/main')
-    return fallback()
+  const push = event === 'push' && process.env.GITHUB_REF === 'refs/heads/main'
+  if ((!push && event !== 'pull_request') || !path || !isSha(head)) return fallback()
   try {
     const payload: unknown = JSON.parse(readFileSync(path, 'utf8'))
-    const before = property(payload, 'before')
     if (
-      !isSha(before) ||
-      before === head ||
       git('rev-parse', '--verify', 'HEAD^{commit}').trim() !== head ||
       git('rev-parse', '--is-shallow-repository').trim() !== 'false'
     )
       return fallback()
+    if (event === 'pull_request') return await pullPlan(payload, head)
+    const before = property(payload, 'before')
+    if (!isSha(before) || before === head) return fallback()
     ancestor(before, head)
     // 净差异可能抹掉本次回退、删除或改名，不能只审阅最早成功提交到 HEAD。
     const immediate = scope(before, head)

@@ -70,12 +70,12 @@ function matchRepo(repo: unknown) {
   )
 }
 
-function runIdentity(run: RecordValue) {
+function runIdentity(run: RecordValue, pullBranch?: string) {
   matchRepo(run.repository)
   matchRepo(run.head_repository)
   requireProof(
-    run.event === 'push' &&
-      run.head_branch === 'main' &&
+    run.event === (pullBranch ? 'pull_request' : 'push') &&
+      run.head_branch === (pullBranch ?? 'main') &&
       run.path === workflow &&
       run.name === 'CI' &&
       typeof run.head_sha === 'string' &&
@@ -94,9 +94,11 @@ function runIdentity(run: RecordValue) {
 
 type Run = ReturnType<typeof runIdentity>
 
-async function api(path: string, token: string) {
+async function api(path: string, token?: string) {
+  const headers = new Headers({ Accept: 'application/vnd.github+json' })
+  if (token) headers.set('Authorization', 'Bearer ' + token)
   const response = await fetch('https://api.github.com/repos/' + repository + '/actions/' + path, {
-    headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token },
+    headers,
     redirect: 'error',
     signal: AbortSignal.timeout(15000),
   })
@@ -234,6 +236,120 @@ function collectJobs(
   for (const [key, proof] of current) {
     if (!found.has(key)) found.set(key, { ...proof, fullPinned: pinned.get(key) })
   }
+}
+
+// 事件内的仓库和提交声明只用于定位，必须再对照本地真实双亲和公开的运行记录。
+export function pullIdentity(payload: unknown, merge: string) {
+  const env = process.env
+  const event = record(payload)
+  const pull = record(event.pull_request)
+  const number = positive(event.number)
+  const ref = 'refs/pull/' + number + '/merge'
+  const base = record(pull.base)
+  const head = record(pull.head)
+  matchRepo(event.repository)
+  matchRepo(base.repo)
+  matchRepo(head.repo)
+  requireProof(
+    env.GITHUB_ACTIONS === 'true' &&
+      env.GITHUB_EVENT_NAME === 'pull_request' &&
+      env.GITHUB_REPOSITORY === repository &&
+      env.GITHUB_WORKFLOW === 'CI' &&
+      env.GITHUB_REF === ref &&
+      env.GITHUB_WORKFLOW_REF === repository + '/' + workflow + '@' + ref &&
+      env.GITHUB_WORKFLOW_SHA === merge &&
+      env.GITHUB_SHA === merge &&
+      env.GITHUB_BASE_REF === 'main' &&
+      base.ref === 'main' &&
+      typeof head.ref === 'string' &&
+      head.ref.length > 0 &&
+      head.ref !== 'main' &&
+      env.GITHUB_HEAD_REF === head.ref &&
+      (event.action === 'opened' ||
+        event.action === 'reopened' ||
+        event.action === 'synchronize') &&
+      pull.number === number &&
+      pull.state === 'open' &&
+      pull.merge_commit_sha === merge &&
+      typeof base.sha === 'string' &&
+      typeof head.sha === 'string' &&
+      base.sha !== head.sha,
+  )
+  return {
+    number,
+    id: positive(pull.id),
+    action: event.action,
+    branch: head.ref,
+    base: base.sha,
+    head: head.sha,
+    merge,
+  }
+}
+
+type Pull = ReturnType<typeof pullIdentity>
+
+// PR 只用匿名读取。运行的 head_sha 是 PR 分支头，检出的 GITHUB_SHA 是合并提交。
+export async function pullBaseEvidence(pull: Pull) {
+  const env = process.env
+  const raw = await api('runs/' + positive(Number(env.GITHUB_RUN_ID)))
+  const current = runIdentity(raw, pull.branch)
+  requireProof(
+    current.sha === pull.head &&
+      raw.status === 'in_progress' &&
+      raw.conclusion === null &&
+      String(current.id) === env.GITHUB_RUN_ID &&
+      String(current.attempt) === env.GITHUB_RUN_ATTEMPT &&
+      String(current.number) === env.GITHUB_RUN_NUMBER &&
+      Array.isArray(raw.pull_requests) &&
+      raw.pull_requests.length === 1,
+  )
+  const linked = record(raw.pull_requests[0])
+  const base = record(linked.base)
+  const head = record(linked.head)
+  requireProof(
+    linked.id === pull.id &&
+      linked.number === pull.number &&
+      base.sha === pull.base &&
+      base.ref === 'main' &&
+      head.sha === pull.head &&
+      head.ref === pull.branch &&
+      String(positive(record(base.repo).id)) === env.GITHUB_REPOSITORY_ID &&
+      String(positive(record(head.repo).id)) === env.GITHUB_REPOSITORY_ID,
+  )
+  const response = await api(
+    'workflows/' + current.workflow + '/runs?branch=main&event=push&head_sha=' + pull.base,
+  )
+  requireProof(
+    response.total_count === 1 &&
+      Array.isArray(response.workflow_runs) &&
+      response.workflow_runs.length === 1,
+  )
+  const prior = record(response.workflow_runs[0])
+  const run = runIdentity(prior)
+  const closed = timestamp(prior.updated_at)
+  requireProof(
+    run.workflow === current.workflow &&
+      run.sha === pull.base &&
+      run.number < current.number &&
+      run.id < current.id &&
+      prior.status === 'completed' &&
+      prior.conclusion === 'success' &&
+      run.created <= closed &&
+      closed < current.created,
+  )
+  const result = await api('runs/' + run.id + '/attempts/' + run.attempt + '/jobs?per_page=100')
+  const found = new Map<Job, Evidence>()
+  collectJobs(result, run, closed, found, new Map())
+  // 禁止跨运行拼接、只核对来源的构建或只执行说明检查的运行充当全量基线。
+  requireProof(
+    found.size === jobs.length &&
+      Array.isArray(result.jobs) &&
+      result.jobs.some(
+        (job) => job.name === 'Documentation (Node 24)' && job.conclusion === 'skipped',
+      ) &&
+      found.get('build')?.alsoPinned === found.get('windows-smoke')?.alsoPinned,
+  )
+  return { pull, current, run, closed, checks: [...found.values()] }
 }
 
 // 只定位成功执行的 Git 比较起点。不能从作业状态或镜像标签推断环境等价。

@@ -1,0 +1,299 @@
+import process from 'node:process'
+
+const repository = 'Edgar-ycy/ryframe-vue3'
+const workflow = '.github/workflows/ci.yml'
+const main = 'refs/heads/main'
+
+const checks = {
+  static: [
+    'Static Gate (Node 24)',
+    'Verify pinned source',
+    'Check contract',
+    'Check static inputs',
+  ],
+  unit: ['Unit Tests (Node 24)', 'Check unit tests'],
+  build: ['Production Build (Node 24)', 'Build and check budget'],
+  browser: ['Browser Smoke (Node 24)', 'Check browser smoke'],
+  'windows-smoke': ['Windows Smoke', 'Check Windows contract', 'Build on Windows'],
+} as const
+
+type Job = keyof typeof checks
+type RecordValue = Record<string, unknown>
+export type Evidence = { job: Job; sha: string; run: number; attempt: number; id: number }
+
+const jobs = Object.keys(checks) as Job[]
+const allNames = new Set<string>([
+  'Plan',
+  'Required',
+  'Documentation (Node 24)',
+  ...jobs.map((job) => checks[job][0]),
+])
+const pageSize = 100
+
+function requireProof(ok: unknown): asserts ok {
+  if (!ok) throw new Error('GitHub 作业或运行证据不完整')
+}
+
+function record(value: unknown): RecordValue {
+  requireProof(value && typeof value === 'object' && !Array.isArray(value))
+  return value as RecordValue
+}
+
+function positive(value: unknown): number {
+  requireProof(typeof value === 'number' && Number.isSafeInteger(value) && value > 0)
+  return value
+}
+
+function timestamp(value: unknown) {
+  requireProof(typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/u.test(value))
+  const date = Date.parse(value)
+  requireProof(
+    Number.isFinite(date) && new Date(date).toISOString() === value.replace('Z', '.000Z'),
+  )
+  return date
+}
+
+function matchRepo(repo: unknown) {
+  const identity = record(repo)
+  requireProof(
+    identity.full_name === repository &&
+      String(positive(identity.id)) === process.env.GITHUB_REPOSITORY_ID,
+  )
+}
+
+function runIdentity(run: RecordValue) {
+  matchRepo(run.repository)
+  matchRepo(run.head_repository)
+  requireProof(
+    run.event === 'push' &&
+      run.head_branch === 'main' &&
+      run.path === workflow &&
+      run.name === 'CI' &&
+      typeof run.head_sha === 'string' &&
+      /^[0-9a-f]{40}$/u.test(run.head_sha) &&
+      !/^0+$/u.test(run.head_sha),
+  )
+  return {
+    sha: run.head_sha,
+    id: positive(run.id),
+    number: positive(run.run_number),
+    attempt: positive(run.run_attempt),
+    workflow: positive(run.workflow_id),
+    created: timestamp(run.created_at),
+  }
+}
+
+type Run = ReturnType<typeof runIdentity>
+
+async function api(path: string, token: string) {
+  const response = await fetch('https://api.github.com/repos/' + repository + '/actions/' + path, {
+    headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token },
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  })
+  requireProof(response.ok)
+  return record(await response.json())
+}
+
+function verifySteps(job: RecordValue, names: readonly string[], windows = false) {
+  requireProof(
+    job.conclusion === 'success' &&
+      Array.isArray(job.steps) &&
+      Array.isArray(job.labels) &&
+      job.labels.length === 1 &&
+      job.labels[0] === (windows ? 'windows-2025' : 'ubuntu-24.04'),
+  )
+  let previous = 0
+  let next = 0
+  const start = timestamp(job.started_at)
+  const end = timestamp(job.completed_at)
+  for (const raw of job.steps) {
+    const step = record(raw)
+    const number = positive(step.number)
+    requireProof(number > previous && typeof step.name === 'string')
+    previous = number
+    if (!names.includes(step.name)) continue
+    requireProof(
+      names[next++] === step.name && step.status === 'completed' && step.conclusion === 'success',
+    )
+    const began = timestamp(step.started_at)
+    const finished = timestamp(step.completed_at)
+    requireProof(start <= began && began <= finished && finished <= end)
+  }
+  requireProof(next === names.length)
+}
+
+function collectJobs(response: RecordValue, run: Run, closed: number, found: Map<Job, Evidence>) {
+  requireProof(
+    Array.isArray(response.jobs) &&
+      positive(response.total_count) === allNames.size &&
+      response.jobs.length === allNames.size,
+  )
+  const byName = new Map<string, RecordValue>()
+  const ids = new Set<number>()
+  for (const raw of response.jobs) {
+    const job = record(raw)
+    const id = positive(job.id)
+    requireProof(
+      job.run_id === run.id &&
+        job.run_attempt === run.attempt &&
+        job.workflow_name === 'CI' &&
+        job.head_branch === 'main' &&
+        job.head_sha === run.sha &&
+        job.status === 'completed' &&
+        (job.conclusion === 'success' || job.conclusion === 'skipped') &&
+        typeof job.name === 'string' &&
+        allNames.has(job.name) &&
+        !byName.has(job.name) &&
+        !ids.has(id),
+    )
+    if (job.conclusion === 'success') {
+      const start = timestamp(job.started_at)
+      const end = timestamp(job.completed_at)
+      requireProof(run.created <= start && start <= end && end <= closed)
+    }
+    ids.add(id)
+    byName.set(job.name, job)
+  }
+  verifySteps(record(byName.get('Plan')), ['Resolve CI scope'])
+  verifySteps(record(byName.get('Required')), ['Validate required jobs'])
+  for (const key of jobs) {
+    if (found.has(key)) continue
+    const [name, ...steps] = checks[key]
+    const job = record(byName.get(name))
+    if (job.conclusion === 'skipped') continue
+    // 来源专用的构建走另一组断言，不能用来证明完整构建步骤已执行。
+    if (key === 'build' || key === 'windows-smoke') {
+      const full = steps[steps.length - 1]
+      requireProof(Array.isArray(job.steps))
+      const matches = job.steps.map(record).filter((step) => step.name === full)
+      requireProof(matches.length === 1)
+      if (matches[0].status === 'completed' && matches[0].conclusion === 'skipped') {
+        verifySteps(
+          job,
+          key === 'build'
+            ? ['Build pinned source', 'Check build identity', 'Check pinned budget']
+            : ['Check Windows contract', 'Build pinned Windows source', 'Check Windows identity'],
+          key === 'windows-smoke',
+        )
+        continue
+      }
+    }
+    verifySteps(job, steps, key === 'windows-smoke')
+    found.set(key, {
+      job: key,
+      sha: run.sha,
+      run: run.id,
+      attempt: run.attempt,
+      id: positive(job.id),
+    })
+  }
+}
+
+// 只定位成功执行的 Git 比较起点。不能从作业状态或镜像标签推断环境等价。
+export async function historicalBases(
+  payload: unknown,
+  head: string,
+  token: string | undefined,
+): Promise<Evidence[]> {
+  const env = process.env
+  const event = record(payload)
+  requireProof(
+    env.GITHUB_ACTIONS === 'true' &&
+      env.GITHUB_EVENT_NAME === 'push' &&
+      env.GITHUB_REF === main &&
+      env.GITHUB_REPOSITORY === repository &&
+      env.GITHUB_WORKFLOW_REF === repository + '/' + workflow + '@' + main &&
+      env.GITHUB_WORKFLOW_SHA === head &&
+      env.GITHUB_SHA === head &&
+      event.ref === main &&
+      event.after === head &&
+      event.forced === false &&
+      event.deleted === false &&
+      event.created === false &&
+      token,
+  )
+  matchRepo(event.repository)
+  const raw = await api('runs/' + positive(Number(env.GITHUB_RUN_ID)), token)
+  const current = runIdentity(raw)
+  requireProof(
+    current.sha === head &&
+      raw.status === 'in_progress' &&
+      raw.conclusion === null &&
+      String(current.id) === env.GITHUB_RUN_ID &&
+      String(current.attempt) === env.GITHUB_RUN_ATTEMPT &&
+      String(current.number) === env.GITHUB_RUN_NUMBER,
+  )
+  const found = new Map<Job, Evidence>()
+  const seen = new Set<number>()
+  let last = Infinity
+  let count: number | undefined
+  const query =
+    'workflows/' +
+    current.workflow +
+    '/runs?branch=main&event=push&created=' +
+    encodeURIComponent('<=' + String(raw.created_at)) +
+    '&per_page=' +
+    pageSize
+  for (let page = 1; ; page++) {
+    const response = await api(query + '&page=' + page, token)
+    count ??= positive(response.total_count)
+    requireProof(
+      response.total_count === count &&
+        Array.isArray(response.workflow_runs) &&
+        response.workflow_runs.length === Math.min(pageSize, count - seen.size),
+    )
+    const completed: { run: Run; closed: number }[] = []
+    for (const value of response.workflow_runs) {
+      const data = record(value)
+      const run = runIdentity(data)
+      requireProof(run.workflow === current.workflow && !seen.has(run.id) && run.number < last)
+      last = run.number
+      if (seen.size === 0) {
+        requireProof(
+          run.id === current.id &&
+            run.sha === head &&
+            run.number === current.number &&
+            run.attempt === current.attempt &&
+            run.created === current.created &&
+            data.status === 'in_progress' &&
+            data.conclusion === null,
+        )
+      } else {
+        requireProof(run.id < current.id && run.created < current.created)
+        if (data.status === 'completed' && data.conclusion === 'success') {
+          const closed = timestamp(data.updated_at)
+          requireProof(run.created <= closed && closed < current.created)
+          completed.push({ run, closed })
+        } else {
+          requireProof(
+            data.status === 'completed'
+              ? [
+                  'failure',
+                  'cancelled',
+                  'skipped',
+                  'neutral',
+                  'timed_out',
+                  'action_required',
+                  'stale',
+                  'startup_failure',
+                ].includes(String(data.conclusion))
+              : ['queued', 'in_progress', 'pending', 'requested', 'waiting'].includes(
+                  String(data.status),
+                ) && data.conclusion === null,
+          )
+        }
+      }
+      seen.add(run.id)
+    }
+    for (const { run, closed } of completed) {
+      const response = await api(
+        'runs/' + run.id + '/attempts/' + run.attempt + '/jobs?per_page=100',
+        token,
+      )
+      collectJobs(response, run, closed, found)
+      if (found.size === jobs.length) return [...found.values()]
+    }
+    requireProof(seen.size < count)
+  }
+}

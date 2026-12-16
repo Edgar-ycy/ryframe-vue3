@@ -17,6 +17,29 @@ type Needs = Record<string, JobResult> & {
 const cli = fileURLToPath(new URL('../ci-plan.ts', import.meta.url))
 const fullJobs = ['static', 'unit', 'build', 'browser', 'windows-smoke']
 
+const historyMock = (query: string) => [
+  '--import',
+  new URL('./ci-baseline-fixture.ts?' + query, import.meta.url).href,
+]
+const fixtureSha = '1'.repeat(40)
+function context(sha: string, event: string) {
+  return {
+    ...process.env,
+    GH_TOKEN: event === 'push' ? 'offline' : '',
+    GITHUB_ACTIONS: 'true',
+    GITHUB_REPOSITORY: 'Edgar-ycy/ryframe-vue3',
+    GITHUB_REPOSITORY_ID: '99',
+    GITHUB_RUN_ATTEMPT: '1',
+    GITHUB_RUN_ID: '3',
+    GITHUB_RUN_NUMBER: '3',
+    GITHUB_REF: 'refs/heads/main',
+    GITHUB_WORKFLOW_REF: 'Edgar-ycy/ryframe-vue3/.github/workflows/ci.yml@refs/heads/main',
+    GITHUB_WORKFLOW_SHA: sha,
+    GITHUB_EVENT_NAME: event,
+    GITHUB_SHA: sha,
+  }
+}
+
 function repository(t: TestContext) {
   const parent = realpathSync(tmpdir())
   const directory = mkdtempSync(join(parent, 'ryframe-ci-plan-'))
@@ -54,19 +77,17 @@ function repository(t: TestContext) {
   write('src/index.ts', 'export const value = 0\n')
   const base = commit()
 
-  function plan(event: string, payload: string | object, sha = head()) {
+  function plan(event: string, payload: string | object, sha = head(), query = '') {
     const eventPath = join(directory, 'event.json')
     const output = join(directory, 'output.txt')
     writeFileSync(eventPath, typeof payload === 'string' ? payload : JSON.stringify(payload))
     writeFileSync(output, 'existing=retained\n')
-    const result = spawnSync(process.execPath, [cli, 'plan'], {
+    const result = spawnSync(process.execPath, [...historyMock(query), cli, 'plan'], {
       cwd,
       encoding: 'utf8',
       env: {
-        ...process.env,
-        GITHUB_EVENT_NAME: event,
+        ...context(sha, event),
         GITHUB_EVENT_PATH: eventPath,
-        GITHUB_SHA: sha,
         GITHUB_OUTPUT: output,
       },
     })
@@ -78,34 +99,41 @@ function repository(t: TestContext) {
     ref,
     before,
     after,
+    repository: { full_name: 'Edgar-ycy/ryframe-vue3', id: 99 },
+    forced: false,
+    deleted: false,
+    created: false,
   })
 
   function run(command: string, before: string, needs?: Needs, mock = '') {
     const eventPath = join(directory, 'event.json')
     writeFileSync(eventPath, JSON.stringify(push(before)))
-    const args = mock
-      ? ['--import', new URL('./ci-source-fetch.ts?response=' + mock, import.meta.url).href]
-      : []
+    const args =
+      command === 'required'
+        ? historyMock(mock)
+        : mock
+          ? ['--import', new URL('./ci-source-fetch.ts?response=' + mock, import.meta.url).href]
+          : []
     return spawnSync(process.execPath, [...args, cli, command], {
       cwd,
       encoding: 'utf8',
       env: {
-        ...process.env,
-        GITHUB_EVENT_NAME: 'push',
+        ...context(head(), 'push'),
         GITHUB_EVENT_PATH: eventPath,
-        GITHUB_SHA: head(),
+        GITHUB_OUTPUT: join(directory, 'receipt.txt'),
         RYFRAME_CI_NEEDS: JSON.stringify(needs),
       },
     })
   }
-  return { base, commit, git, head, plan, push, write, run }
+  const receipt = () => readFileSync(join(directory, 'receipt.txt'), 'utf8')
+  return { base, commit, git, head, plan, push, write, run, receipt }
 }
 
 function expectMode(actual: string, expected: Mode) {
   assert.equal(actual, `existing=retained\nmode=${expected}\n`)
 }
 
-test('push 和 PR 以实际检出提交核对纯文档改动', (t) => {
+test('push 核对实际检出，PR 缺少可信历史时执行完整门禁', (t) => {
   const repo = repository(t)
   repo.git('switch', '--quiet', '-c', 'topic')
   repo.write('README.md', 'New readme\n')
@@ -118,7 +146,7 @@ test('push 和 PR 以实际检出提交核对纯文档改动', (t) => {
 
   expectMode(repo.plan('push', repo.push()), 'docs')
   const payload = { pull_request: { base: { sha: repo.base }, head: { sha: topic } } }
-  expectMode(repo.plan('pull_request', payload, merge), 'docs')
+  expectMode(repo.plan('pull_request', payload, merge), 'full')
   expectMode(repo.plan('pull_request', payload, topic), 'full')
 })
 
@@ -238,7 +266,7 @@ test('标签、未知事件、无变更或不可核验的基线执行完整门�
   }
 })
 
-function successfulNeeds(mode: Mode): Needs {
+function successfulNeeds(mode: Mode, sha = fixtureSha): Needs {
   return {
     plan: { result: 'success', outputs: { mode } },
     documentation: { result: mode === 'docs' ? 'success' : 'skipped' },
@@ -246,6 +274,7 @@ function successfulNeeds(mode: Mode): Needs {
       fullJobs.map((job) => [
         job,
         {
+          outputs: job === 'static' ? { verified_commit: sha } : {},
           result:
             mode === 'full' || (mode === 'contract-source' && !['unit', 'browser'].includes(job))
               ? 'success'
@@ -262,6 +291,7 @@ function required(needs: Needs | null) {
     env: {
       ...process.env,
       GITHUB_EVENT_NAME: 'workflow_dispatch',
+      GITHUB_SHA: fixtureSha,
       RYFRAME_CI_NEEDS: JSON.stringify(needs),
     },
   })
@@ -319,6 +349,12 @@ test('Required 拒绝计划失败、漏传、必需任务漏跑或无效结果',
       needs.static = {}
     },
     (needs) => {
+      needs.static.outputs = {}
+    },
+    (needs) => {
+      needs.static.outputs = { verified_commit: '2'.repeat(40) }
+    },
+    (needs) => {
       needs.documentation.result = 'cancelled'
     },
     (needs) => {
@@ -361,14 +397,12 @@ test('仅正式来源提交变化时独立核对上游、两端构建和 Require
   repo.write(file, source(commit))
   const head = repo.commit()
   expectMode(repo.plan('push', repo.push(before)), 'contract-source')
-  expectMode(
-    repo.plan('pull_request', { pull_request: { base: { sha: before } } }),
-    'contract-source',
-  )
+  expectMode(repo.plan('pull_request', { pull_request: { base: { sha: before } } }), 'full')
   expectMode(repo.plan('push', repo.push(before, head, 'refs/tags/v1.0.0')), 'full')
   expectMode(repo.plan('workflow_dispatch', repo.push(before)), 'full')
   const valid = repo.run('source', before, undefined, 'match')
   assert.equal(valid.status, 0, valid.stderr)
+  assert.equal(repo.receipt().trim(), 'verified_commit=' + head)
   assert.equal(repo.run('source', before, undefined, 'drift').status, 1)
   repo.write('dist/build-identity.json', JSON.stringify({ frontend_commit: head }))
   assert.equal(repo.run('artifact', before).status, 0)
@@ -429,4 +463,75 @@ test('拒绝仓库、路径、摘要、字段或来源提交无效的绑定', (t
     expectMode(repo.plan('push', repo.push(before)), 'full')
     assert.equal(repo.run('source', before, undefined, 'match').status, 1)
   }
+})
+
+test('A 成功 B 代码、改名或未知输入后取消，C 只改说明不能覆盖累计范围', (t) => {
+  for (const kind of ['code', 'rename', 'unknown', 'skipped']) {
+    const repo = repository(t)
+    if (kind === 'rename') repo.git('mv', 'src/index.ts', 'src/moved.ts')
+    else repo.write(kind === 'unknown' ? 'unknown.data' : 'src/index.ts', 'changed\n')
+    const before = repo.commit()
+    repo.write('README.md', 'description only\n')
+    const head = repo.commit()
+    const query = 'prior=' + repo.base + (kind === 'skipped' ? '&fault=skipped' : '')
+    expectMode(repo.plan('push', repo.push(before), head, query), 'full')
+    assert.equal(repo.run('required', before, successfulNeeds('docs'), query).status, 1)
+    assert.equal(repo.run('required', before, successfulNeeds('full', head), query).status, 0)
+  }
+})
+
+test('上次只改来源但取消，本次仅改文档仍须实际获取对应上游', (t) => {
+  const repo = repository(t)
+  const source = 'openapi/source.json'
+  const file = 'openapi/openapi.json'
+  const bytes = readFileSync(new URL('../../openapi/openapi.json', import.meta.url), 'utf8')
+  const metadata = JSON.parse(
+    readFileSync(new URL('../../openapi/source.json', import.meta.url), 'utf8'),
+  )
+  metadata.sha256 = createHash('sha256').update(bytes).digest('hex')
+  metadata.openapi_version = JSON.parse(bytes).openapi
+  const pin = (letter: string) =>
+    JSON.stringify({ ...metadata, backend_commit: letter.repeat(40) }, null, 2) + '\n'
+  repo.write(file, bytes)
+  repo.write(source, pin('a'))
+  const a = repo.commit()
+  repo.write(source, pin('b'))
+  const b = repo.commit()
+  repo.write('README.md', 'only documentation\n')
+  const head = repo.commit()
+  expectMode(repo.plan('push', repo.push(b), head, 'prior=' + a), 'full')
+  assert.equal(repo.run('source', b, undefined, 'drift').status, 1)
+  assert.equal(repo.run('source', b, undefined, 'match').status, 0)
+  assert.equal(repo.receipt().trim(), 'verified_commit=' + head)
+})
+
+test('不完整、非本仓或缺少实际成功步骤的历史均回退完整门禁', (t) => {
+  const repo = repository(t)
+  repo.write('README.md', 'description only\n')
+  repo.commit()
+  for (const fault of [
+    'unavailable',
+    'repo',
+    'workflow',
+    'branch',
+    'pr',
+    'future',
+    'duplicate-run',
+    'no-success',
+    'truncated',
+    'missing-job',
+    'duplicate-job',
+    'stale',
+    'attempt',
+    'wrong-run',
+    'source',
+    'missing-step',
+    'failed-step',
+    'failed-job',
+    'required',
+    'duplicate-step',
+  ]) {
+    expectMode(repo.plan('push', repo.push(), repo.head(), 'fault=' + fault), 'full')
+  }
+  assert.equal(repo.run('required', repo.base, successfulNeeds('docs'), 'fault=source').status, 1)
 })

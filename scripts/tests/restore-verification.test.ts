@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict'
-import type { ExecFileSyncOptionsWithStringEncoding } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from 'node:child_process'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { sha256 } from '../build-source-inventory.ts'
 import { evidenceFile, verifiedCheckout, verifyRuntime } from '../restore-verification.ts'
 import { b0BuildSources, jsonBytes, legacyB0FrontendBuild } from './build-receipt-fixture.ts'
+import { fixture as checkoutFixture } from './restore-build-fixture.ts'
 import { fixture, verificationOutput } from './restore-verification-fixture.ts'
 
 type VerificationFixture = ReturnType<typeof fixture>
@@ -235,12 +244,25 @@ test('runner 源码只接受显式 SHA 的干净仓库根', (t) => {
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const head = 'a'.repeat(40)
   let dirty = ''
-  const execute = (_executable: string, argv: string[]) => {
-    const operation = argv.slice(2).join(' ')
-    if (operation === 'rev-parse --show-toplevel') return root
-    if (operation === 'rev-parse HEAD') return head
-    if (operation === 'status --porcelain --untracked-files=all') return dirty
-    throw new Error(`未预期 Git 调用：${operation}`)
+  const execute = (executable: string, argv: string[]) => {
+    assert.equal(executable, 'git')
+    assert.deepEqual(argv.slice(0, 2), ['-C', root])
+    const operation = argv.slice(2)
+    if (operation[0] === 'rev-parse') {
+      if (operation[1] === '--show-toplevel') {
+        assert.deepEqual(operation, ['rev-parse', '--show-toplevel'])
+        return root
+      }
+      assert.deepEqual(operation, ['rev-parse', 'HEAD'])
+      return head
+    }
+    assert.deepEqual(operation, [
+      '--no-optional-locks',
+      'status',
+      '--porcelain',
+      '--untracked-files=all',
+    ])
+    return dirty
   }
   assert.equal(verifiedCheckout(root, head, '恢复测试 runner 源码', execute), root)
   assert.throws(
@@ -249,4 +271,27 @@ test('runner 源码只接受显式 SHA 的干净仓库根', (t) => {
   )
   dirty = ' M runner.txt'
   assert.throws(() => verifiedCheckout(root, head, '恢复测试 runner 源码', execute), /干净/u)
+})
+
+test('runner 核验不刷新时间漂移的索引，仍拒绝跟踪和未跟踪改动', (t) => {
+  const root = checkoutFixture(t)
+  const head = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  const index = path.join(root, '.git', 'index')
+  const before = readFileSync(index)
+  const tracked = path.join(root, 'app.js')
+  const original = readFileSync(tracked)
+  const { atime, mtimeMs } = statSync(tracked)
+  utimesSync(tracked, atime, new Date(mtimeMs - 60_000))
+  assert.notEqual(statSync(tracked).mtimeMs, mtimeMs)
+  const verify = () => verifiedCheckout(root, head, '恢复测试 runner 源码')
+  assert.equal(verify(), root)
+  assert.deepEqual(readFileSync(index), before)
+
+  writeFileSync(tracked, 'export const answer = 0\n')
+  assert.throws(verify, /干净/u)
+  writeFileSync(tracked, original)
+  assert.equal(verify(), root)
+  writeFileSync(path.join(root, 'untracked.ts'), 'export {}\n')
+  assert.throws(verify, /干净/u)
+  assert.deepEqual(readFileSync(index), before)
 })

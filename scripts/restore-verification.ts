@@ -63,7 +63,7 @@ export function verifiedCheckout(
   if (
     !samePath(realpathSync.native(git('rev-parse', '--show-toplevel')), root) ||
     git('rev-parse', 'HEAD') !== sha ||
-    git('status', '--porcelain', '--untracked-files=all')
+    git('--no-optional-locks', 'status', '--porcelain', '--untracked-files=all')
   )
     throw new Error(`${label}必须是预期 SHA 的干净仓库根目录`)
   return root

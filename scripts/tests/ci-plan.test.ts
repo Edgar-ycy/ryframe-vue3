@@ -30,7 +30,7 @@ const fullJobs = ['static', 'unit', 'build', 'browser', 'windows-smoke']
 
 const historyMock = (query: string) => [
   '--import',
-  new URL('./ci-baseline-fixture.ts?' + query, import.meta.url).href,
+  new URL('./ci-baseline-fixture.ts?push&' + query, import.meta.url).href,
 ]
 const fixtureSha = '1'.repeat(40)
 function context(sha: string, event: string, query: string) {
@@ -604,7 +604,7 @@ test('上次只改来源但取消，本次仅改文档仍须实际获取对应�
   assert.equal(repo.run('required', head, needs, bridge).status, 0)
   assert.equal(repo.run('required', head, needs, bridge + '&fault=changed-pinned').status, 1)
   expectMode(repo.plan('push', repo.push(head), d, bridge + '&fault=source-only'), 'full', true)
-  for (const fault of ['missing-budget', 'missing-identity']) {
+  for (const fault of ['missing-budget', 'missing-identity', 'pinned-install']) {
     assert.equal(
       expectMode(repo.plan('push', repo.push(head), d, bridge + '&fault=' + fault), 'full'),
       'full',
@@ -656,6 +656,13 @@ test('不完整、非本仓或缺少实际成功步骤的历史均回退完整�
     'failed-job',
     'required',
     'duplicate-step',
+    'missing-checkout',
+    'replaced-node',
+    'failed-pnpm',
+    'cancelled-install',
+    'missing-chromium',
+    'late-chromium',
+    'duplicate-setup',
   ]) {
     assert.equal(
       expectMode(repo.plan('push', push, head, 'fault=' + fault), 'full', true, true),

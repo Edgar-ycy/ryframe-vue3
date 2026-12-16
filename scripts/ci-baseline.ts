@@ -4,6 +4,18 @@ const repository = 'Edgar-ycy/ryframe-vue3'
 const workflow = '.github/workflows/ci.yml'
 const main = 'refs/heads/main'
 
+// GitHub 为未命名步骤生成的显示名。这里只核对实际执行记录，不推断运行环境等价。
+const nodeSetup = [
+  'Run actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09',
+  'Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020',
+]
+const install = [
+  ...nodeSetup,
+  'Run ./.github/actions/setup-pnpm',
+  'Run corepack pnpm install --frozen-lockfile',
+]
+const chromium = [...install, 'Run corepack pnpm exec playwright install --with-deps chromium']
+
 const checks = {
   static: [
     'Static Gate (Node 24)',
@@ -106,13 +118,15 @@ async function api(path: string, token?: string) {
   return record(await response.json())
 }
 
-function verifySteps(job: RecordValue, names: readonly string[], windows = false) {
+function verifySteps(job: RecordValue, required: readonly string[], key?: Job) {
+  const setup = !key ? nodeSetup : key === 'unit' || key === 'browser' ? chromium : install
+  const names = [...setup, ...required]
   requireProof(
     job.conclusion === 'success' &&
       Array.isArray(job.steps) &&
       Array.isArray(job.labels) &&
       job.labels.length === 1 &&
-      job.labels[0] === (windows ? 'windows-2025' : 'ubuntu-24.04'),
+      job.labels[0] === (key === 'windows-smoke' ? 'windows-2025' : 'ubuntu-24.04'),
   )
   let previous = 0
   let next = 0
@@ -208,18 +222,14 @@ function collectJobs(
             step.conclusion !== 'skipped',
         )
       if (inactive || alsoPinned)
-        verifySteps(
-          job,
-          key === 'build' ? identity : ['Check Windows contract', ...identity],
-          key === 'windows-smoke',
-        )
+        verifySteps(job, key === 'build' ? identity : ['Check Windows contract', ...identity], key)
       if (!inactive && alsoPinned) proof.alsoPinned = true
       if (inactive) {
         identities.set(key, proof)
         continue
       }
     }
-    verifySteps(job, steps, key === 'windows-smoke')
+    verifySteps(job, steps, key)
     current.set(key, proof)
   }
   // 只有同轮两端均验明身份并实际完成静态、单测、浏览器，才另记为完整身份检查。

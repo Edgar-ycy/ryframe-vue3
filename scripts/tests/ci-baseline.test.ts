@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { assertions } from './ci-baseline-fixture.ts'
 
 const repo = { full_name: 'Edgar-ycy/ryframe-vue3', id: 99 }
 const ref = 'refs/pull/12/merge'
@@ -31,16 +32,6 @@ function event(base: string, head: string, merge: string) {
 }
 
 function history(sha: string) {
-  const assertions = [
-    ['Plan', 'Resolve CI scope'],
-    ['Required', 'Validate required jobs'],
-    ['Documentation (Node 24)'],
-    ['Static Gate (Node 24)', 'Verify pinned source', 'Check contract', 'Check static inputs'],
-    ['Unit Tests (Node 24)', 'Check unit tests'],
-    ['Production Build (Node 24)', 'Build and check budget'],
-    ['Browser Smoke (Node 24)', 'Check browser smoke'],
-    ['Windows Smoke', 'Check Windows contract', 'Build on Windows'],
-  ]
   const jobs = assertions.map(([name, ...steps], i) => ({
     name,
     id: i + 10,
@@ -63,12 +54,14 @@ function history(sha: string) {
       completed_at: '2026-01-01T00:03:00Z',
     })),
   }))
-  if (fault === 'source') jobs[3].steps.shift()
+  if (fault === 'source')
+    jobs[3].steps = jobs[3].steps.filter((s) => s.name !== 'Verify pinned source')
+  if (fault === 'install') jobs[7].steps[3].conclusion = 'cancelled'
   if (fault === 'cancelled') jobs[1].conclusion = 'cancelled'
   if (fault === 'skipped') jobs[6].conclusion = 'skipped'
   if (fault === 'missing') jobs.pop()
   if (fault === 'mixed') jobs[5].run_id = 4
-  if (fault === 'identity') jobs[7].steps[1].conclusion = 'skipped'
+  if (fault === 'identity') jobs[7].steps.at(-1)!.conclusion = 'skipped'
   if (fault === 'changed') jobs[4].id += 100
   return { total_count: jobs.length, jobs }
 }
@@ -235,6 +228,7 @@ function exercise(dir: string) {
   const trusted = results(docs, merge)
   assert.equal(invoke('ok', trusted).status, 0)
   assert.equal(invoke('changed', trusted).status, 1)
+  assert.equal(invoke('install', trusted).status, 1)
   assert.equal(invoke('unavailable', trusted).status, 1)
   assert.equal(invoke('ok', results(full, merge)).status, 0)
   for (const result of ['cancelled', 'skipped', 'failure']) {
@@ -260,6 +254,7 @@ function exercise(dir: string) {
     'skipped',
     'cancelled',
     'source',
+    'install',
     'mixed',
     'identity',
   ])
@@ -288,7 +283,24 @@ function exercise(dir: string) {
 }
 
 if (fault !== null) mockActions()
-else
+else {
+  test('历史成功基线的准备步骤与当前工作流声明和次序一致', async () => {
+    const { parse } = await import('yaml')
+    type Step = { name?: string; uses?: string; run?: string; with?: Record<string, unknown> }
+    const source = readFileSync(new URL('../../' + workflow, import.meta.url), 'utf8')
+    const { jobs } = parse(source) as { jobs: Record<string, { name: string; steps: Step[] }> }
+    for (const key of ['plan', 'required', ...gates]) {
+      const { name, steps } = jobs[key]
+      const expected = assertions.find(([job]) => job === name)
+      assert.ok(expected, name)
+      const firstCheck = steps.findIndex((step) => step.name !== undefined)
+      assert.ok(firstCheck > 0, name)
+      assert.equal(steps[1].with?.['node-version'], '24.21.0', name)
+      const setup = steps.slice(0, firstCheck).map((step) => 'Run ' + (step.uses ?? step.run))
+      assert.deepEqual([...setup, steps[firstCheck].name], expected.slice(1, firstCheck + 2), name)
+    }
+  })
+
   test('同仓纯说明 PR 仅在双亲、两段差异和匿名全量基线均可信时分流，Required 独立核对', (t) => {
     const parent = realpathSync(tmpdir())
     const dir = mkdtempSync(join(parent, 'ryframe-ci-pull-'))
@@ -298,3 +310,4 @@ else
     })
     exercise(dir)
   })
+}

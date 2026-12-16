@@ -1,4 +1,4 @@
-// 仅在离线子进程测试中装载，不接受外部地址或真实令牌。
+// 推送与 PR 共用脱敏步骤，只有推送测试的子进程启用下方模拟请求。
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
 
@@ -6,7 +6,8 @@ const scenario = new URL(import.meta.url).searchParams
 const fault = scenario.get('fault')
 let payload = { before: '' }
 try {
-  payload = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH ?? '', 'utf8'))
+  if (scenario.has('push'))
+    payload = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH ?? '', 'utf8'))
 } catch {
   // 事件损坏时生产入口必须先回退，不能发起请求。
 }
@@ -37,15 +38,31 @@ function run(id: number, sha: string, conclusion: string | null) {
   }
 }
 
-const assertions = [
-  ['Plan', 'Resolve CI scope'],
-  ['Required', 'Validate required jobs'],
+const node = [
+  'Run actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09',
+  'Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020',
+]
+const install = [
+  ...node,
+  'Run ./.github/actions/setup-pnpm',
+  'Run corepack pnpm install --frozen-lockfile',
+]
+const browser = [...install, 'Run corepack pnpm exec playwright install --with-deps chromium']
+export const assertions = [
+  ['Plan', ...node, 'Resolve CI scope'],
+  ['Required', ...node, 'Validate required jobs'],
   ['Documentation (Node 24)'],
-  ['Static Gate (Node 24)', 'Verify pinned source', 'Check contract', 'Check static inputs'],
-  ['Unit Tests (Node 24)', 'Check unit tests'],
-  ['Production Build (Node 24)', 'Build and check budget'],
-  ['Browser Smoke (Node 24)', 'Check browser smoke'],
-  ['Windows Smoke', 'Check Windows contract', 'Build on Windows'],
+  [
+    'Static Gate (Node 24)',
+    ...install,
+    'Verify pinned source',
+    'Check contract',
+    'Check static inputs',
+  ],
+  ['Unit Tests (Node 24)', ...browser, 'Check unit tests'],
+  ['Production Build (Node 24)', ...install, 'Build and check budget'],
+  ['Browser Smoke (Node 24)', ...browser, 'Check browser smoke'],
+  ['Windows Smoke', ...install, 'Check Windows contract', 'Build on Windows'],
 ]
 function tasks(id: number, sha: string) {
   const jobs = assertions.map(([name, ...steps], index) => {
@@ -92,6 +109,7 @@ function tasks(id: number, sha: string) {
     }
     if (fault === 'missing-budget' || fault === 'dual-missing') jobs[5].steps.pop()
     if (fault === 'missing-identity') jobs[7].steps.pop()
+    if (fault === 'pinned-install') jobs[7].steps[3].conclusion = 'skipped'
     if (fault === 'changed-pinned') jobs[5].id += 500
   }
   switch (fault) {
@@ -114,13 +132,13 @@ function tasks(id: number, sha: string) {
       jobs[3].run_id = 3
       break
     case 'source':
-      jobs[3].steps[0].conclusion = 'skipped'
+      jobs[3].steps.find((step) => step.name === 'Verify pinned source')!.conclusion = 'skipped'
       break
     case 'missing-step':
-      jobs[4].steps = []
+      jobs[4].steps.pop()
       break
     case 'failed-step':
-      jobs[7].steps[1].conclusion = 'failure'
+      jobs[7].steps.find((step) => step.name === 'Build on Windows')!.conclusion = 'failure'
       break
     case 'failed-job':
       jobs[4].conclusion = 'failure'
@@ -128,14 +146,41 @@ function tasks(id: number, sha: string) {
     case 'required':
       jobs[1].conclusion = 'cancelled'
       break
-    case 'duplicate-step':
-      jobs[4].steps.push({ ...jobs[4].steps[0], number: 2 })
+    case 'duplicate-step': {
+      const steps = jobs[4].steps
+      steps.push({ ...steps[steps.length - 1], number: steps.length + 1 })
+      break
+    }
+    case 'missing-checkout':
+      jobs[0].steps.shift()
+      break
+    case 'replaced-node':
+      jobs[1].steps[1].name = 'Run actions/setup-node@' + '0'.repeat(40)
+      break
+    case 'failed-pnpm':
+      jobs[3].steps[2].conclusion = 'failure'
+      break
+    case 'cancelled-install':
+      jobs[5].steps[3].conclusion = 'cancelled'
+      break
+    case 'missing-chromium':
+      jobs[4].steps.splice(4, 1)
+      break
+    case 'late-chromium': {
+      const [first, second] = jobs[6].steps.slice(-2)
+      const name = first.name
+      first.name = second.name
+      second.name = name
+      break
+    }
+    case 'duplicate-setup':
+      jobs[7].steps.push({ ...jobs[7].steps[0], number: jobs[7].steps.length + 1 })
       break
   }
   return { total_count: 8, jobs }
 }
 
-globalThis.fetch = async (url, options) => {
+const mockPush: typeof fetch = async (url, options) => {
   const prefix = 'https://api.github.com/repos/Edgar-ycy/ryframe-vue3/actions/'
   if (
     process.env.GITHUB_EVENT_NAME !== 'push' ||
@@ -180,3 +225,5 @@ globalThis.fetch = async (url, options) => {
     workflow_runs: runs,
   })
 }
+
+if (scenario.has('push')) globalThis.fetch = mockPush

@@ -169,7 +169,7 @@ function expectMode(
   return digest
 }
 
-test('push 核对实际检出，PR 缺少可信历史时执行完整门禁', (t) => {
+test('纯说明推送核对实际检出，PR 缺少事件字段或检出提交不符时执行完整门禁', (t) => {
   const repo = repository(t)
   repo.git('switch', '--quiet', '-c', 'topic')
   repo.write('README.md', 'New readme\n')
@@ -633,7 +633,8 @@ test('上次只改来源但取消，本次仅改文档仍须实际获取对应�
 test('不完整、非本仓或缺少实际成功步骤的历史均回退完整门禁', (t) => {
   const repo = repository(t)
   repo.write('README.md', 'description only\n')
-  repo.commit()
+  const head = repo.commit()
+  const push = repo.push(repo.base, head)
   for (const fault of [
     'unavailable',
     'repo',
@@ -657,18 +658,17 @@ test('不完整、非本仓或缺少实际成功步骤的历史均回退完整�
     'duplicate-step',
   ]) {
     assert.equal(
-      expectMode(repo.plan('push', repo.push(), repo.head(), 'fault=' + fault), 'full', true, true),
+      expectMode(repo.plan('push', push, head, 'fault=' + fault), 'full', true, true),
       'full',
     )
   }
-  const fallback = successfulNeeds('full', repo.head(), 'full', true, true)
+  const fallback = successfulNeeds('full', head, 'full', true, true)
   assert.equal(repo.run('required', repo.base, fallback, 'fault=unavailable').status, 0)
   fallback.plan.outputs.pinned = 'false'
   assert.equal(repo.run('required', repo.base, fallback, 'fault=unavailable').status, 1)
-  const digest = expectMode(repo.plan('push', repo.push()), 'docs')
+  const digest = expectMode(repo.plan('push', push, head), 'docs')
   assert.equal(
-    repo.run('required', repo.base, successfulNeeds('docs', repo.head(), digest), 'fault=source')
-      .status,
+    repo.run('required', repo.base, successfulNeeds('docs', head, digest), 'fault=source').status,
     1,
   )
 })

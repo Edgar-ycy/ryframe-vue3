@@ -117,8 +117,9 @@ test('本地文件与目标章节不存在均报告准确引用', () => {
     'README.en.md',
     fixtureSource(files, 'README.en.md') + '[Missing](missing.md)\n[Start](#missing)\n',
   )
-  assert.match(validateDocuments(files).join(), /README.en.md -> missing.md/u)
-  assert.match(validateDocuments(files).join(), /README.en.md -> #missing/u)
+  const errors = validateDocuments(files).join()
+  assert.match(errors, /README.en.md -> missing.md/u)
+  assert.match(errors, /README.en.md -> #missing/u)
 })
 
 test('Changelog 译文保留版本、日期及完整历史顺序', () => {

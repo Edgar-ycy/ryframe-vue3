@@ -17,6 +17,7 @@
     "stylelint.config.ts",
     "playwright.config.ts",
     "playwright.generated.config.ts",
+    "playwright.real.config.ts",
     "vitest.config.ts",
     "vite.config.ts"
   ]

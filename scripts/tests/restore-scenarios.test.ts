@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { rmSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import { registerHooks } from 'node:module'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { sha256 } from '../build-source-inventory.ts'
@@ -129,6 +130,7 @@ test('恢复专用套件登记全部且仅一次业务证明场景', async () =>
       path.join(root, 'tests', 'browser-real', pattern.slice(3)),
       'utf8',
     )
+    assert.ok(source.includes("import { test } from './fixture'"))
     observed.push(
       ...[...source.matchAll(/type:\s*'restore-scenario',\s*description:\s*'([^']+)'/gu)].map(
         (match) => match[1],
@@ -266,4 +268,103 @@ test('恢复选择在调用数据核验前拒绝错绑的工具来源根', (t) =
       ),
     /Worker 工具来源根不同/u,
   )
+})
+
+// 仅替换真实配置和自动夹具的外部端口，不启动浏览器或创建报告目录。
+let restoring = false
+const events: string[] = []
+const base = { extend: (fixtures: unknown) => fixtures }
+const selection = (restore: unknown) => ({ selection: {}, worker: restore })
+export { base as test, selection as realTestSelection }
+export const defineConfig = (config: unknown) => config
+export const mkdirSync = () => undefined
+export const bindWorkerTool = () => ({})
+export const loadRealBrowserEnvironment = () => ({
+  restore: restoring ? {} : undefined,
+  fixture: 'core',
+  scopeId: 'retry-check',
+  runId: 'retry-check',
+  serverMode: 'dev',
+  baseURL: 'http://127.0.0.1:5199',
+})
+export function guardNetwork() {
+  events.push('network')
+  return () => events.push('verify')
+}
+export const registerClientAddress = () => events.push('client')
+
+type AddressFixture = (
+  input: { context: { setExtraHTTPHeaders: () => void }; baseURL: string },
+  use: () => void,
+  info: {
+    config: { metadata: object }
+    project: { retries: number }
+    retry: number
+    testId: string
+  },
+) => Promise<void>
+
+test('恢复模式关闭 CI 重试，实际项目覆盖或重试轮次必须在业务副作用前拒绝', async (t) => {
+  const config = new URL('../../playwright.real.config.ts', import.meta.url).href
+  const fixture = new URL('../../tests/browser-real/fixture.ts?retry', import.meta.url).href
+  const ports = new Set([
+    '@playwright/test',
+    'node:fs',
+    './scripts/real-browser-environment.ts',
+    './scripts/restore-scenarios.ts',
+    './scripts/worker-tool.ts',
+    '../../scripts/real-browser-environment.ts',
+    './network',
+    './client-address',
+  ])
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const parent = context.parentURL
+      if ((parent === fixture || parent?.startsWith(config + '?')) && ports.has(specifier))
+        return { url: import.meta.url, shortCircuit: true }
+      return nextResolve(specifier, context)
+    },
+  })
+  const ci = process.env.CI
+  t.after(() => {
+    hooks.deregister()
+    restoring = false
+    if (ci === undefined) delete process.env.CI
+    else process.env.CI = ci
+  })
+  process.env.CI = 'true'
+  const normal = (await import(config + '?normal')).default
+  assert.equal(normal.retries, 1)
+  restoring = true
+  const restored = (await import(config + '?restore')).default
+  assert.equal(restored.retries, 0)
+  const { test: fixtures } = (await import(fixture)) as {
+    test: { clientAddress: [AddressFixture, { auto: boolean }] }
+  }
+  const [run, options] = fixtures.clientAddress
+  assert.equal(options.auto, true)
+  const attempt = (metadata: object, retries: number, retry: number) => {
+    events.length = 0
+    const context = { setExtraHTTPHeaders: () => events.push('headers') }
+    return run({ context, baseURL: restored.use.baseURL }, () => events.push('use'), {
+      config: { metadata },
+      project: { retries },
+      retry,
+      testId: 'restore',
+    })
+  }
+  await assert.rejects(attempt(restored.metadata, 1, 0), /禁止自动重试/u)
+  assert.deepEqual(events, [])
+  await assert.rejects(attempt(normal.metadata, 0, 1), /禁止自动重试/u)
+  assert.deepEqual(events, [])
+  await attempt(restored.metadata, 0, 0)
+  const expected = ['network', 'headers', 'client', 'use', 'verify']
+  assert.deepEqual(events, expected)
+  restoring = false
+  await assert.rejects(attempt(restored.metadata, 0, 1), /禁止自动重试/u)
+  assert.deepEqual(events, [])
+  await attempt(normal.metadata, 1, 1)
+  assert.deepEqual(events, expected)
+  delete process.env.CI
+  assert.equal((await import(config + '?local')).default.retries, 0)
 })

@@ -8,7 +8,13 @@ import {
   samePath,
   type RestoreDatasetAuthorityRecord,
 } from '../../scripts/restore-dataset-record.ts'
-import { evidenceDirectory, evidenceFile } from '../../scripts/restore-verification.ts'
+import {
+  combinedRestoreFailure,
+  evidenceDirectory,
+  evidenceFile,
+  restoreCommandFailure,
+  restoreDiagnostic,
+} from '../../scripts/restore-verification.ts'
 import { parseJson } from '../../scripts/resource-render/json.ts'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -62,11 +68,11 @@ export function parseArtifactInspection(
     result.job_id !== expectedJobId ||
     typeof result.state !== 'string'
   ) {
-    throw new Error('对象清理验收返回了无效结果')
+    throw restoreCommandFailure('artifactResult')
   }
   const allowed = operation === 'snapshot' ? ['present'] : ['deleted', 'pending']
   if (!allowed.includes(result.state)) {
-    throw new Error('对象清理验收返回了与操作不一致的状态')
+    throw restoreCommandFailure('artifactState')
   }
   return result.state as ArtifactInspectionState
 }
@@ -239,7 +245,12 @@ export async function inspectExportArtifact(
   }
   const binding = dependencies.binding ?? loadRealBrowserEnvironment()
   verifyArtifactInputs(binding, dependencies.authority, receipt)
-  const tool = bindWorkerTool(binding.workerTool)
+  let tool: ReturnType<typeof bindWorkerTool>
+  try {
+    tool = bindWorkerTool(binding.workerTool)
+  } catch {
+    throw restoreCommandFailure('binding')
+  }
   const invocation = artifactInspectionInvocation(
     tool.executable,
     binding,
@@ -248,22 +259,23 @@ export async function inspectExportArtifact(
     path.resolve(receipt),
     dependencies.environment ?? process.env,
   )
-  let outcome: { ok: true; value: ArtifactInspectionState } | { ok: false; error: unknown }
+  let outcome: { ok: true; value: ArtifactInspectionState } | { ok: false; error: Error }
+  let received = false
   try {
     const stdout = await (dependencies.execute ?? executeInvocation)(invocation)
+    received = true
     outcome = { ok: true, value: parseArtifactInspection(stdout, operation, jobId) }
   } catch (error) {
-    outcome = { ok: false, error }
+    if (!received) outcome = { ok: false, error: restoreCommandFailure(operation, error) }
+    else if (restoreDiagnostic(error) && error instanceof Error) outcome = { ok: false, error }
+    else outcome = { ok: false, error: restoreCommandFailure('artifactResult') }
   }
   try {
     tool.verifyUnchanged()
-  } catch (error) {
-    if (!outcome.ok) {
-      throw new AggregateError([outcome.error, error], '对象验收执行与工具来源核验均失败', {
-        cause: error,
-      })
-    }
-    throw error
+  } catch {
+    const drift = restoreCommandFailure('artifactAfter')
+    if (!outcome.ok) throw combinedRestoreFailure(outcome.error, drift)
+    throw drift
   }
   if (!outcome.ok) throw outcome.error
   verifyArtifactInputs(binding, dependencies.authority, receipt)

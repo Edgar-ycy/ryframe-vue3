@@ -111,11 +111,14 @@ test('reporter 结束时权威变化会拒绝证明', (t) => {
 test('测试结束时进程或源码核验失败不会写成功证明', (t) => {
   let calls = 0
   const item = fixture(t, (digest) => {
-    if (++calls > 1) throw new Error('process changed')
+    if (++calls > 1) throw new Error('PRIVATE Bearer token; Cookie: session; password=password')
     return digest
   })
-  t.mock.method(console, 'error', () => {})
+  const messages: unknown[][] = []
+  t.mock.method(console, 'error', (...args: unknown[]) => messages.push(args))
   assert.deepEqual(item.reporter.onEnd({ status: 'passed' }), { status: 'failed' })
+  assert.deepEqual(messages, [['恢复运行产物终检失败']])
+  assert.equal(calls, 2)
   assert.equal(existsSync(item.output), false)
 })
 

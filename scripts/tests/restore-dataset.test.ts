@@ -32,6 +32,7 @@ test('登记原生工具只读预检绑定当前输入并返回递归冻结的�
   assert.deepEqual(call.args, ['__source-evidence'])
   assert.deepEqual(item.toolChecks, ['verify', 'execute', 'verify'])
   assert.equal(call.settings.cwd, item.coordinatorRoot)
+  assert.equal(call.settings.stdio, 'pipe')
   assert.deepEqual(JSON.parse(call.settings.input as string), {
     operation: 'restore-dataset-authority',
     arguments: {
@@ -160,18 +161,43 @@ test('错误或不完整的原生封装不能作为数据权威且不重试', ()
   }
 })
 
-test('原生调用错误保留原始原因；调用期间输入漂移不能接受成功', () => {
+test('只读预检只报告安全退出信息，调用期间输入漂移不能接受成功', () => {
   const item = fixture()
-  const failure = new Error('native rejected')
-  assert.throws(
-    () =>
-      verifyRestoreDatasetAuthority(item.input, {
-        execute: () => {
-          throw failure
-        },
-      }),
-    (error) => error instanceof Error && error.cause === failure,
-  )
+  let calls = 0
+  let getters = 0
+  const secret = 'PRIVATE Cookie: session; {"password":"PRIVATE"}'
+  const fake = Object.defineProperty(new Error(secret), 'code', {
+    get() {
+      getters++
+      throw new Error(secret)
+    },
+  })
+  for (const [failure, detail] of [
+    [Object.assign(new Error(secret), { status: 2, stderr: secret }), '（退出码 2）'],
+    [{ code: 'ETIMEDOUT', stdout: secret, stack: secret }, '（超时）'],
+    [{ status: secret, signal: secret, code: secret }, ''],
+    [Object.create({ status: 42 }), ''],
+    [fake, ''],
+  ] as const) {
+    const before = calls
+    assert.throws(
+      () =>
+        verifyRestoreDatasetAuthority(item.input, {
+          execute: () => {
+            calls++
+            throw failure
+          },
+        }),
+      (error) =>
+        error instanceof Error &&
+        error.message === '后端恢复数据只读预检失败' + detail &&
+        error.stack === `Error: ${error.message}` &&
+        error.cause === undefined &&
+        Object.keys(error).length === 0,
+    )
+    assert.equal(calls, before + 1)
+  }
+  assert.equal(getters, 0)
   for (const filename of [item.input.runtimeReceipt, item.input.targetPlan]) {
     const before = readFileSync(filename)
     try {

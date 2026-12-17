@@ -13,7 +13,7 @@ import { registerHooks } from 'node:module'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { sha256 } from '../build-source-inventory.ts'
-import type { verifyRestoreDatasetAuthority } from '../restore-dataset.ts'
+import { verifyRestoreDatasetAuthority } from '../restore-dataset.ts'
 import { requiredScenarios } from '../restore-proof.ts'
 import {
   realTestSelection,
@@ -129,6 +129,35 @@ test('B0 原产品前端与当前 runner 分离并绑定内嵌构建和全部运
     'schedule',
     'restored-data',
   ])
+})
+
+test('数据预检命令异常穿过配置层时不携带本地路径、原异常或额外原因', (t) => {
+  const value = restoreFixture(t)
+  let calls = 0
+  assert.throws(
+    () =>
+      realTestSelection(
+        value.restore,
+        'core',
+        value.runtime.endpoints.frontend,
+        value.tool,
+        root,
+        (directory) => directory,
+        (input) =>
+          verifyRestoreDatasetAuthority(input, {
+            execute: () => {
+              calls++
+              throw Object.assign(new Error('PRIVATE'), { status: 3, stderr: 'PRIVATE' })
+            },
+          }),
+      ),
+    (error) =>
+      error instanceof Error &&
+      error.message === '后端恢复数据只读预检失败（退出码 3）' &&
+      error.stack === `Error: ${error.message}` &&
+      error.cause === undefined,
+  )
+  assert.equal(calls, 1)
 })
 
 test('恢复专用套件登记全部且仅一次业务证明场景', async () => {

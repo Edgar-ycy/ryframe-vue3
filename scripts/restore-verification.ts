@@ -14,6 +14,89 @@ type Command = (
   options: ExecFileSyncOptionsWithStringEncoding,
 ) => string
 
+// 错误只携带本模块生成的诊断。Playwright 也会收集 stack、cause 和聚合错误。
+const diagnostics = new WeakMap<object, string>()
+const stages = {
+  git: '恢复源码 Git 核验失败',
+  runtime: '后端恢复运行核验失败',
+  authority: '后端恢复数据只读预检失败',
+  response: '后端恢复数据只读预检失败，未取得有效收据',
+  before: '工具来源前置核验失败，未执行命令',
+  after: '工具来源终检失败',
+  binding: '对象验收工具绑定失败，未执行命令',
+  snapshot: '导出对象快照未确认，保留现场并核对收据，禁止自动重放',
+  'verify-deleted': '对象删除核验未确认，保留现场并核对收据，禁止自动重放',
+  artifactResult: '对象清理验收返回了无效结果',
+  artifactState: '对象清理验收返回了与操作不一致的状态',
+  artifactAfter: '对象验收工具来源核验失败，保留现场并核对收据，禁止自动重放',
+}
+
+export function restoreDiagnostic(error: unknown): string | undefined {
+  return error && typeof error === 'object' ? diagnostics.get(error) : undefined
+}
+
+function exitDetail(error: unknown): string {
+  try {
+    if (!error || typeof error !== 'object' || Array.isArray(error)) return ''
+    const field = (name: string): unknown => Object.getOwnPropertyDescriptor(error, name)?.value
+    const code = field('code')
+    if (code === 'ETIMEDOUT') return '（超时）'
+    if (code === 'ENOBUFS' || code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return '（输出超限）'
+    if (field('killed') === true) return '（超时或被终止）'
+    const status = field('status') ?? code
+    if (typeof status === 'number' && Number.isInteger(status) && status > 0 && status < 256)
+      return `（退出码 ${status}）`
+  } catch {
+    // 异常可能是带访问器的对象或失效的代理。
+  }
+  return ''
+}
+
+function diagnosticError(error: Error, message: string): Error {
+  error.stack = `${error.name}: ${message}`
+  diagnostics.set(error, message)
+  return error
+}
+
+export function restoreCommandFailure(stage: keyof typeof stages, error?: unknown): Error {
+  const message = stages[stage] + exitDetail(error)
+  return diagnosticError(new Error(message), message)
+}
+
+export function combinedRestoreFailure(primary: Error, final: Error): Error {
+  const first = restoreDiagnostic(primary)
+  const last = restoreDiagnostic(final)
+  if (!first || !last) return restoreCommandFailure('after')
+  const message = `${first}。${last}`
+  return diagnosticError(new AggregateError([primary, final], message, { cause: final }), message)
+}
+
+export function invokeRestoreCheck(
+  stage: 'runtime' | 'authority',
+  tool: BoundWorkerTool,
+  args: string[],
+  options: ExecFileSyncOptionsWithStringEncoding,
+  execute: Command,
+): string {
+  let attempted = false
+  let primary: Error | undefined
+  try {
+    return invokeWorkerTool(tool, args, { ...options, stdio: 'pipe' }, (...call) => {
+      attempted = true
+      try {
+        return execute(...call)
+      } catch (error) {
+        primary = restoreCommandFailure(stage, error)
+        throw primary
+      }
+    })
+  } catch (error) {
+    if (primary && primary === error) throw primary
+    const failure = restoreCommandFailure(attempted ? 'after' : 'before')
+    throw primary ? combinedRestoreFailure(primary, failure) : failure
+  }
+}
+
 interface VerifyRuntimeInput {
   receipt: string
   bindings: string
@@ -58,8 +141,17 @@ export function verifiedCheckout(
 ): string {
   const root = evidenceDirectory(directory, label)
   if (!validHex(sha, 40)) throw new Error(`${label}缺少精确提交 SHA`)
-  const git = (...args: string[]) =>
-    execute('git', ['-C', root, ...args], { encoding: 'utf8', windowsHide: true }).trim()
+  const git = (...args: string[]) => {
+    try {
+      return execute('git', ['-C', root, ...args], {
+        encoding: 'utf8',
+        windowsHide: true,
+        stdio: 'pipe',
+      }).trim()
+    } catch (error) {
+      throw restoreCommandFailure('git', error)
+    }
+  }
   if (
     !samePath(realpathSync.native(git('rev-parse', '--show-toplevel')), root) ||
     git('rev-parse', 'HEAD') !== sha ||
@@ -101,7 +193,8 @@ export function verifyRuntime(
   if (!samePath(roots.frontend, frontendRoot))
     throw new Error('恢复目标计划没有绑定当前前端源码目录')
   const authority = expected.authority
-  const result = invokeWorkerTool(
+  const result = invokeRestoreCheck(
+    'runtime',
     tool,
     [
       'check',

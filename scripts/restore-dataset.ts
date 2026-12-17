@@ -17,7 +17,13 @@ import {
 } from './restore-dataset-record.ts'
 import { restoreProofBindings } from './restore-proof-bindings.ts'
 import { inspectRestoreRuntimeReceipt, restoreRuntimeBinding } from './restore-runtime-receipt.ts'
-import { evidenceDirectory, evidenceFile, verifiedCheckout } from './restore-verification.ts'
+import {
+  evidenceDirectory,
+  evidenceFile,
+  invokeRestoreCheck,
+  restoreCommandFailure,
+  verifiedCheckout,
+} from './restore-verification.ts'
 import { toolProcessEnvironment } from './tool-inputs.ts'
 import { invokeWorkerTool, type BoundWorkerTool } from './worker-tool.ts'
 import { parseXtaskJsonReceipt } from './xtask-receipt.ts'
@@ -76,7 +82,8 @@ function authorityCommand(
   targetPlan: DatasetEvidenceFile,
   execute: ExecuteDatasetTool,
 ): unknown {
-  const output = invokeWorkerTool(
+  const output = invokeRestoreCheck(
+    'authority',
     input.tool,
     ['__source-evidence'],
     {
@@ -98,10 +105,18 @@ function authorityCommand(
     },
     execute,
   )
-  const response = exactObject(parseXtaskJsonReceipt(output), ['ok', 'result'], '恢复数据原生响应')
-  if (response.ok !== true) throw new Error('恢复数据原生响应未确认成功')
-  const result = exactObject(response.result, ['value'], '恢复数据原生结果')
-  return result.value
+  try {
+    const response = exactObject(
+      parseXtaskJsonReceipt(output),
+      ['ok', 'result'],
+      '恢复数据原生响应',
+    )
+    if (response.ok !== true) throw new Error('恢复数据原生响应未确认成功')
+    const result = exactObject(response.result, ['value'], '恢复数据原生结果')
+    return result.value
+  } catch {
+    throw restoreCommandFailure('response')
+  }
 }
 
 /** 在任何业务会话前调用后端唯一只读 validator，并冻结当前目标与 C52 数据来源。 */
@@ -124,12 +139,7 @@ export function verifyRestoreDatasetAuthority(
     bindingsBytes: input.bindingsBytes,
     expected: binding,
   })
-  let output: unknown
-  try {
-    output = authorityCommand({ ...input, backendRoot: root }, runtime, targetPlan, execute)
-  } catch (error) {
-    throw new Error('后端恢复数据只读预检失败', { cause: error })
-  }
+  const output = authorityCommand({ ...input, backendRoot: root }, runtime, targetPlan, execute)
   const projected = restoreDatasetAuthority(output)
   const currentRuntime = {
     path: runtime.path,

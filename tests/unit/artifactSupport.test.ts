@@ -92,18 +92,32 @@ describe('导出物理对象验收结果', () => {
     const execute = vi.fn()
     await expect(
       inspectExportArtifact('snapshot', '42', receiptPath, { binding, execute }),
-    ).rejects.toBe(failure)
+    ).rejects.toThrow('对象验收工具绑定失败，未执行命令')
     expect(execute).not.toHaveBeenCalled()
   })
 
   it.each(['snapshot', 'verify-deleted'] as const)(
     '%s 执行失败仍核验来源且不重放',
     async (operation) => {
-      const failure = new Error('native execution failed')
+      const failure = Object.assign(new Error('PRIVATE Cookie: session'), {
+        killed: true,
+        signal: 'PRIVATE',
+        stdout: 'PRIVATE',
+        stderr: 'PRIVATE',
+      })
       const execute = vi.fn().mockRejectedValue(failure)
-      await expect(
-        inspectExportArtifact(operation, '42', receiptPath, { binding, execute }),
-      ).rejects.toBe(failure)
+      const error: unknown = await inspectExportArtifact(operation, '42', receiptPath, {
+        binding,
+        execute,
+      }).catch((caught: unknown) => caught)
+      expect(error).toBeInstanceOf(Error)
+      if (!(error instanceof Error)) throw error
+      expect(error.message).toContain(operation === 'snapshot' ? '对象快照' : '对象删除核验')
+      expect(error.message).toMatch(/禁止自动重放.*超时或被终止/u)
+      expect(error.message).not.toContain('PRIVATE')
+      expect(error.cause).toBeUndefined()
+      expect(error.stack).toBe(`Error: ${error.message}`)
+      expect(Object.keys(error)).toEqual([])
       expect(verifyUnchanged).toHaveBeenCalledTimes(1)
       expect(execute).toHaveBeenCalledTimes(1)
     },
@@ -117,13 +131,17 @@ describe('导出物理对象验收结果', () => {
     const execute = vi.fn().mockResolvedValue(JSON.stringify({ job_id: '42', state: 'present' }))
     await expect(
       inspectExportArtifact('snapshot', '42', receiptPath, { binding, execute }),
-    ).rejects.toBe(drift)
+    ).rejects.toThrow(/工具来源核验失败.*禁止自动重放/u)
     expect(execute).toHaveBeenCalledTimes(1)
   })
 
   it('执行与来源核验双失败保留两个原因', async () => {
-    const primary = new Error('native execution failed')
-    const drift = new Error('来源已漂移')
+    const primary = Object.assign(new Error('PRIVATE password'), {
+      code: 2,
+      stdout: 'PRIVATE',
+      stderr: 'PRIVATE',
+    })
+    const drift = new Error('PRIVATE path', { cause: 'PRIVATE token' })
     verifyUnchanged.mockImplementationOnce(() => {
       throw drift
     })
@@ -134,9 +152,18 @@ describe('导出物理对象验收结果', () => {
     }).catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(AggregateError)
     if (!(failure instanceof AggregateError)) throw failure
-    expect(failure.errors[0]).toBe(primary)
-    expect(failure.errors[1]).toBe(drift)
-    expect(failure.cause).toBe(drift)
+    expect(failure.errors).toHaveLength(2)
+    expect(failure.message).toMatch(/快照未确认.*退出码 2.*来源核验失败/u)
+    expect(failure.cause).toBe(failure.errors[1])
+    for (const error of [failure, ...failure.errors]) {
+      expect(error).toBeInstanceOf(Error)
+      if (!(error instanceof Error)) throw error
+      expect(error.message).not.toContain('PRIVATE')
+      expect(error.stack).toBe(`${error.name}: ${error.message}`)
+      expect(Object.keys(error)).toEqual([])
+      if (error !== failure) expect(error.cause).toBeUndefined()
+    }
+    expect(verifyUnchanged).toHaveBeenCalledTimes(1)
     expect(execute).toHaveBeenCalledTimes(1)
   })
 

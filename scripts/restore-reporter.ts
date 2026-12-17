@@ -16,6 +16,7 @@ import { restoreRuntimeBinding } from './restore-runtime-receipt.ts'
 import {
   evidenceDirectory,
   evidenceFile,
+  restoreDiagnostic,
   verifiedCheckout,
   verifyRuntime,
 } from './restore-verification.ts'
@@ -247,6 +248,7 @@ export default class RestoreReporter implements Pick<Reporter, 'onTestEnd'> {
 
   onEnd(result: Pick<FullResult, 'status'>): { status: 'failed' } | undefined {
     if (!this.prepared) return { status: 'failed' }
+    let stage = '源码和工具来源终检'
     try {
       this.checkout(this.runnerRoot, this.runnerSha, '恢复测试 runner 源码')
       this.checkout(this.coordinatorRoot, this.coordinatorSha, '恢复证明协调后端')
@@ -254,7 +256,9 @@ export default class RestoreReporter implements Pick<Reporter, 'onTestEnd'> {
       const tool = this.bindTool(this.browserBinding!.workerTool)
       if (evidenceDirectory(tool.root, '恢复核验工具来源') !== this.verifierRoot)
         throw new Error('恢复核验源码目录与 Worker 工具来源根不同')
+      stage = '运行产物终检'
       const digest = this.verify({ ...this.verification, tool })
+      stage = '收据和数据权威终检'
       const runtime = evidenceFile(this.verification.receipt, '运行产物收据')
       const binding = evidenceFile(this.verification.bindings, '恢复绑定收据')
       const target = evidenceFile(this.verification.targetPlan, '恢复目标计划')
@@ -275,6 +279,7 @@ export default class RestoreReporter implements Pick<Reporter, 'onTestEnd'> {
         !isDeepStrictEqual(dataset.authority.dataset_lineage, this.datasetLineage)
       )
         throw new Error('恢复测试期间源码、运行进程、构建或演练收据发生变化')
+      stage = '证明生成'
       const outputs = proofPaths(this.restoreId)
       const evidence = buildRestoreEvidence({
         bindingsBytes: binding.bytes,
@@ -297,9 +302,10 @@ export default class RestoreReporter implements Pick<Reporter, 'onTestEnd'> {
         runs: this.runs,
         status: result.status,
       })
+      stage = '证明发布'
       publishProof(outputs, evidence.proof, runtime.bytes, evidence.testsBytes)
     } catch (error) {
-      console.error(error instanceof Error ? error.message : '恢复证明生成失败')
+      console.error(restoreDiagnostic(error) ?? `恢复${stage}失败`)
       return { status: 'failed' }
     }
   }

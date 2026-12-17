@@ -4,7 +4,12 @@ import type { RestoreDatasetAuthorityRecord } from './restore-dataset-record.ts'
 import { verifyRestoreDatasetAuthority } from './restore-dataset.ts'
 import { restoreProofBindings } from './restore-proof-bindings.ts'
 import { inspectRestoreRuntimeReceipt, restoreRuntimeBinding } from './restore-runtime-receipt.ts'
-import { evidenceDirectory, evidenceFile, verifiedCheckout } from './restore-verification.ts'
+import {
+  evidenceDirectory,
+  evidenceFile,
+  restoreDiagnostic,
+  verifiedCheckout,
+} from './restore-verification.ts'
 import type { BoundWorkerTool } from './worker-tool.ts'
 
 export interface RestoreBrowserEnvironment {
@@ -151,6 +156,7 @@ export function realTestSelection(
       tool,
     })
   } catch (error) {
+    if (restoreDiagnostic(error)) throw error
     const message = error instanceof Error ? error.message : '未知错误'
     throw new Error(`恢复浏览器输入无效：${message}`, { cause: error })
   }

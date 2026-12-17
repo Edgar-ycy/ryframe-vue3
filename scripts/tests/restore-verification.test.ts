@@ -72,6 +72,7 @@ test('候选核验使用 v2 权威、v3 收据和明确的三类源码路径', (
   assert.equal(command.options.cwd, value.coordinator)
   assert.equal(command.options.windowsHide, true)
   assert.equal(command.options.encoding, 'utf8')
+  assert.equal(command.options.stdio, 'pipe')
   assert.equal(command.options.timeout, 60_000)
   assert.equal(command.options.maxBuffer, 16 * 1024 * 1024)
   assert.deepEqual(JSON.parse(command.options.input as string), value.expected.authority)
@@ -80,6 +81,50 @@ test('候选核验使用 v2 权威、v3 收据和明确的三类源码路径', (
     pythonioencoding: 'ascii:strict',
     pythonutf8: '0',
   })
+})
+
+test('运行核验的超时和工具来源终检失败均保留，错误链排除原始输入输出', (t) => {
+  const value = fixture(t)
+  let checks = 0
+  let calls = 0
+  const secret = 'PRIVATE Authorization: Bearer token; Cookie: session; password=password'
+  const failure = Object.assign(new Error(secret, { cause: secret }), {
+    code: 'ETIMEDOUT',
+    stderr: secret,
+    stdout: secret,
+    input: secret,
+    stack: secret,
+  })
+  const tool = {
+    ...value.input.tool,
+    verifyUnchanged() {
+      if (++checks === 2) throw failure
+    },
+  }
+  assert.throws(
+    () =>
+      verifyRuntime({ ...value.input, tool }, () => {
+        calls++
+        throw failure
+      }),
+    (error) => {
+      assert.ok(error instanceof AggregateError)
+      assert.match(error.message, /运行核验失败.*超时.*工具来源终检失败/u)
+      assert.equal(error.errors.length, 2)
+      assert.equal(error.cause, error.errors[1])
+      for (const item of [error, ...error.errors]) {
+        assert.ok(item instanceof Error)
+        assert.notEqual(item, failure)
+        assert.doesNotMatch(item.message, /PRIVATE/u)
+        assert.equal(item.stack, `${item.name}: ${item.message}`)
+        assert.deepEqual(Object.keys(item), [])
+        if (item !== error) assert.equal(item.cause, undefined)
+      }
+      return true
+    },
+  )
+  assert.equal(checks, 2)
+  assert.equal(calls, 1)
 })
 
 test('B0 适配核验保持备份、产品、执行和前端四类身份互不混用', (t) => {
@@ -244,7 +289,12 @@ test('runner 源码只接受显式 SHA 的干净仓库根', (t) => {
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const head = 'a'.repeat(40)
   let dirty = ''
-  const execute = (executable: string, argv: string[]) => {
+  const execute = (
+    executable: string,
+    argv: string[],
+    options: ExecFileSyncOptionsWithStringEncoding,
+  ) => {
+    assert.equal(options.stdio, 'pipe')
     assert.equal(executable, 'git')
     assert.deepEqual(argv.slice(0, 2), ['-C', root])
     const operation = argv.slice(2)
@@ -264,6 +314,17 @@ test('runner 源码只接受显式 SHA 的干净仓库根', (t) => {
     ])
     return dirty
   }
+  assert.throws(
+    () =>
+      verifiedCheckout(root, head, '恢复测试 runner 源码', () => {
+        throw Object.assign(new Error('PRIVATE'), { status: 128, stderr: 'PRIVATE' })
+      }),
+    (error) =>
+      error instanceof Error &&
+      error.message === '恢复源码 Git 核验失败（退出码 128）' &&
+      error.stack === `Error: ${error.message}` &&
+      error.cause === undefined,
+  )
   assert.equal(verifiedCheckout(root, head, '恢复测试 runner 源码', execute), root)
   assert.throws(
     () => verifiedCheckout(root, '0'.repeat(40), '恢复测试 runner 源码', execute),

@@ -4,7 +4,11 @@ import { act, credentials, login } from './support'
 import { createOrdinaryUser, createWriterRole, openIdentityPage } from './session-identities'
 import { submitPasswordLogin } from './password-lifecycle-support'
 import { observeSession } from './session-observation'
-import { expectCleanDiagnostics, observeDiagnostics } from '../browser/support/diagnostics'
+import {
+  expectCleanDiagnostics,
+  httpDiagnostic,
+  observeDiagnostics,
+} from '../browser/support/diagnostics'
 import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 
 async function requestReset(admin: Page, username: string, userId: string): Promise<URL> {
@@ -77,7 +81,7 @@ test('真实普通账号首次改密、管理员重置与旧凭据会话失效',
 
   await submitPasswordLogin(page, { ...identity, password: '123456' }, 401)
   await expect(page).toHaveURL(/\/login$/u)
-  expect(diagnostics.httpErrors).toEqual(['401 /api/v1/auth/login'])
+  expect(diagnostics.httpErrors).toEqual([httpDiagnostic(401, '/api/v1/auth/login')])
   diagnostics.httpErrors.length = 0
   await budget.beforePageBootstrap()
   const authenticated = await submitPasswordLogin(page, identity)
@@ -127,7 +131,7 @@ test('真实普通账号首次改密、管理员重置与旧凭据会话失效',
     { token: previousSession.access_token, tenant: identity.tenantId },
   )
   expect(staleStatus).toBe(401)
-  expect(diagnostics.httpErrors).toEqual(['401 /api/v1/auth/context'])
+  expect(diagnostics.httpErrors).toEqual([httpDiagnostic(401, '/api/v1/auth/context')])
   diagnostics.httpErrors.length = 0
   const refreshed = page.waitForResponse(
     (response) =>
@@ -141,7 +145,7 @@ test('真实普通账号首次改密、管理员重置与旧凭据会话失效',
 
   await budget.beforePageBootstrap()
   await submitPasswordLogin(page, identity, 401)
-  expect(diagnostics.httpErrors).toEqual(['401 /api/v1/auth/login'])
+  expect(diagnostics.httpErrors).toEqual([httpDiagnostic(401, '/api/v1/auth/login')])
   diagnostics.httpErrors.length = 0
   await budget.beforePageBootstrap()
   const restored = await submitPasswordLogin(page, { ...identity, password: resetPassword })

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { NoticeRecord } from '@/generated/resources/notice/api'
 import { installApiFixture } from './support/apiFixture'
-import { expectCleanDiagnostics, observeDiagnostics } from './support/diagnostics'
+import { expectCleanDiagnostics, httpDiagnostic, observeDiagnostics } from './support/diagnostics'
 import { envelope, fixtureRequest, fulfillJson } from './support/http'
 import { loginWithFixture, openSidebarPage } from './support/navigation'
 import { createSessionContext } from './support/sessionFixture'
@@ -162,6 +162,6 @@ test('公告并发修改保留原输入，重开后用详情新版本保存', as
     status: '1',
     title: initialNotice.title,
   })
-  expect(diagnostics.httpErrors.splice(0)).toEqual([`409 /api/v1${detailPath}`])
+  expect(diagnostics.httpErrors.splice(0)).toEqual([httpDiagnostic(409, `/api/v1${detailPath}`)])
   await expectCleanDiagnostics(page, diagnostics)
 })

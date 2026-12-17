@@ -1,6 +1,10 @@
 import { expect, type Locator, type Page, type Response } from '@playwright/test'
 import type { NoticeRecord } from '@/generated/resources/notice/api'
-import { expectCleanDiagnostics, observeDiagnostics } from '../browser/support/diagnostics'
+import {
+  expectCleanDiagnostics,
+  httpDiagnostic,
+  observeDiagnostics,
+} from '../browser/support/diagnostics'
 import { observeRequestBudget } from './request-budget'
 import { test } from './session-fixture'
 import { createOrdinaryUser, createWriterRole } from './session-identities'
@@ -216,7 +220,7 @@ test('真实公告双编辑：过期保存返回冲突并保留表单', async ({
       content_markdown: winningBody,
       revision: nextRevision,
     })
-    expect(editorDiagnostics.httpErrors.splice(0)).toEqual([`409 ${path}`])
+    expect(editorDiagnostics.httpErrors.splice(0)).toEqual([httpDiagnostic(409, path)])
     await expectCleanDiagnostics(editor, editorDiagnostics)
     await info.attach('notice-concurrency', {
       body: JSON.stringify({

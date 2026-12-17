@@ -4,7 +4,11 @@ import { act, credentials, isolatedName, login, waitForApiResponse } from './sup
 import { createTenantWithPlan, openTenantDetails } from './tenant-support'
 import { changeInitialPassword } from './password-lifecycle-support'
 import { observeRequestBudget } from './request-budget'
-import { expectCleanDiagnostics, observeDiagnostics } from '../browser/support/diagnostics'
+import {
+  expectCleanDiagnostics,
+  httpDiagnostic,
+  observeDiagnostics,
+} from '../browser/support/diagnostics'
 
 type TenantPlan = Awaited<ReturnType<typeof createTenantWithPlan>>
 
@@ -151,7 +155,7 @@ test('公告与主动消息启停保留历史数据、已接受消息和基础�
     await expect(row).toHaveCount(1)
     await expect(row.getByRole('button', { name: '发布到消息中心', exact: true })).toHaveCount(0)
     expect(await deniedRequest(owner, retained, publishPath, null)).toBe(403)
-    expect(diagnostics.httpErrors).toEqual([`403 ${publishPath}`])
+    expect(diagnostics.httpErrors).toEqual([httpDiagnostic(403, publishPath)])
     diagnostics.httpErrors.length = 0
     await owner.locator('.message-center-trigger button').click()
     await expect(inbox.getByText(title, { exact: true })).toBeVisible()
@@ -163,7 +167,7 @@ test('公告与主动消息启停保留历史数据、已接受消息和基础�
     await budget.beforePageBootstrap()
     const basic = await act(owner, 'GET', '/api/v1/system/posts', () => owner.goto('/system/post'))
     expect(await deniedRequest(owner, basic, '/api/v1/system/notices')).toBe(403)
-    expect(diagnostics.httpErrors).toEqual(['403 /api/v1/system/notices'])
+    expect(diagnostics.httpErrors).toEqual([httpDiagnostic(403, '/api/v1/system/notices')])
     diagnostics.httpErrors.length = 0
     await expect(owner.locator('.el-table')).toBeVisible()
 

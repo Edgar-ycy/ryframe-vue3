@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { expectNoSeriousAccessibilityViolations } from './support/accessibility'
 import { installApiFixture } from './support/apiFixture'
-import { expectCleanDiagnostics, observeDiagnostics } from './support/diagnostics'
+import { expectCleanDiagnostics, httpDiagnostic, observeDiagnostics } from './support/diagnostics'
 import { fulfillJson } from './support/http'
 
 test('单租户登录使用桌面左右布局并隐藏租户选择', async ({ page }) => {
@@ -60,8 +60,10 @@ test('运行能力探测失败后可以重试，恢复前不推断租户模式',
   await expectNoSeriousAccessibilityViolations(page, '运行能力探测恢复后的登录页')
   await page.waitForTimeout(200)
   expect(failedProbes).toBeGreaterThan(0)
-  expect(diagnostics.httpErrors).toEqual(Array(failedProbes).fill('503 /api/v1/version'))
-  expect(diagnostics.unhandledApi).toEqual([])
+  expect(diagnostics.httpErrors).toEqual(
+    Array(failedProbes).fill(httpDiagnostic(503, '/api/v1/version')),
+  )
+  expect(diagnostics.unhandledApi.map(() => 'unhandled API')).toEqual([])
   expect(diagnostics.pageErrors).toEqual([])
   expect(diagnostics.requestFailures).toEqual([])
   expect(diagnostics.console).toEqual([])

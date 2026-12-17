@@ -1,11 +1,29 @@
+import { createHmac, randomBytes } from 'node:crypto'
 import { expect, type Page, type Request } from '@playwright/test'
 import type { BrowserDiagnostics } from './types'
 
-/** 保留 URL 路径与原故障文字，凭据和查询/片段内容不得进入诊断摘要。 */
-function redactDiagnostic(value: string): string {
-  return value
-    .replace(/((?:https?|wss?):\/\/)[^/\s"'<>]*@/giu, '$1[REDACTED]@')
-    .replace(/((?:https?|wss?):\/\/[^\s"'<>?#]+)[?#][^\s"'<>]*/giu, '$1?[REDACTED]')
+// 断言失败时 Playwright 会展示收到的数组，仅记录已知类别和网络码。
+const methods = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])
+const networkErrors = new Set([
+  'net::ERR_ABORTED',
+  'net::ERR_FAILED',
+  'net::ERR_TIMED_OUT',
+  'net::ERR_CONNECTION_REFUSED',
+  'net::ERR_CONNECTION_RESET',
+  'net::ERR_CONNECTION_CLOSED',
+  'net::ERR_CONNECTION_TIMED_OUT',
+  'net::ERR_NAME_NOT_RESOLVED',
+  'net::ERR_INTERNET_DISCONNECTED',
+])
+
+// 期望与观测在同一 worker 中精确比较路径，报告不能用公开路径字典反查。
+const pathKey = randomBytes(32)
+
+export function httpDiagnostic(status: number, pathname: string | null): string {
+  if (!Number.isInteger(status) || status < 400 || status > 999) return 'invalid'
+  const digest =
+    pathname === null ? 'invalid' : createHmac('sha256', pathKey).update(pathname).digest('hex')
+  return `${status} ${digest}`
 }
 
 export function observeDiagnostics(
@@ -21,23 +39,25 @@ export function observeDiagnostics(
   }
   page.on('console', (message) => {
     if (message.text().startsWith('Failed to load resource:')) return
-    if (message.type() === 'error' || message.type() === 'warning') {
-      diagnostics.console.push(`${message.type()}: ${redactDiagnostic(message.text())}`)
-    }
+    const type = message.type()
+    if (type === 'error' || type === 'warning') diagnostics.console.push(type)
   })
   page.on('response', (response) => {
-    if (response.status() < 400) return
-    const url = new URL(response.url())
-    if (response.status() === 401 && url.pathname === '/api/v1/auth/refresh') return
-    diagnostics.httpErrors.push(`${response.status()} ${url.pathname}`)
+    const status = response.status()
+    if (status < 400) return
+    const url = response.url()
+    const pathname = URL.canParse(url) ? new URL(url).pathname : null
+    if (status === 401 && pathname === '/api/v1/auth/refresh') return
+    diagnostics.httpErrors.push(httpDiagnostic(status, pathname))
   })
-  page.on('pageerror', (error) => diagnostics.pageErrors.push(redactDiagnostic(error.message)))
+  page.on('pageerror', () => diagnostics.pageErrors.push('pageerror'))
   page.on('requestfailed', (request) => {
-    if (request.failure()?.errorText === 'net::ERR_ABORTED' && expectedCancellation?.(request))
-      return
-    const url = redactDiagnostic(request.url())
-    const failure = redactDiagnostic(request.failure()?.errorText ?? '')
-    diagnostics.requestFailures.push(`${request.method()} ${url}: ${failure}`)
+    const failure = request.failure()?.errorText ?? ''
+    if (failure === 'net::ERR_ABORTED' && expectedCancellation?.(request)) return
+    const method = request.method()
+    const operation = methods.has(method) ? method : 'UNKNOWN'
+    const code = networkErrors.has(failure) ? failure : 'NETWORK_ERROR'
+    diagnostics.requestFailures.push(`${operation}: ${code}`)
   })
   return diagnostics
 }
@@ -47,7 +67,8 @@ export async function expectCleanDiagnostics(
   diagnostics: BrowserDiagnostics,
 ): Promise<void> {
   await page.waitForTimeout(200)
-  expect(diagnostics.unhandledApi).toEqual([])
+  // 模拟接口夹具可能包含原始查询串，按条保留失败，不将其交给差异报告。
+  expect(diagnostics.unhandledApi.map(() => 'unhandled API')).toEqual([])
   expect(diagnostics.httpErrors).toEqual([])
   expect(diagnostics.pageErrors).toEqual([])
   expect(diagnostics.requestFailures).toEqual([])

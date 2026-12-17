@@ -11,12 +11,12 @@ export const test = base.extend<{
   clientAddress: [
     async ({ context, baseURL }, use, info) => {
       const environment = loadRealBrowserEnvironment()
-      // CLI 可以覆盖配置。首次执行前核对项目策略，重试轮次也不能再次登录或写入。
-      if (
-        (environment.restore || info.config.metadata.restoreDatasetAuthority !== undefined) &&
-        (info.project.retries !== 0 || info.retry !== 0)
-      ) {
-        throw new Error('恢复业务验收禁止自动重试，请保留失败现场并核对可能已发生的写入。')
+      // CLI 可以覆盖配置。首次执行前检查计划次数，后续轮次也不能再次登录或写入。
+      if (environment.restore || info.config.metadata.restoreDatasetAuthority !== undefined) {
+        if (info.project.retries !== 0 || info.retry !== 0)
+          throw new Error('恢复业务验收禁止自动重试，请保留失败现场并核对可能已发生的写入。')
+        if (info.project.repeatEach !== 1 || info.repeatEachIndex !== 0)
+          throw new Error('恢复业务验收禁止重复执行，请保留现场并核对可能已发生的写入。')
       }
       const verify = await guardNetwork(context, baseURL)
       // 同一 scope 的 dev、preview 与重跑使用相同客户，不能换地址绕过限流。

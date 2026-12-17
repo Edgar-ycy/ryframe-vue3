@@ -298,13 +298,14 @@ type AddressFixture = (
   use: () => void,
   info: {
     config: { metadata: object }
-    project: { retries: number }
+    project: { retries: number; repeatEach: number }
+    repeatEachIndex: number
     retry: number
     testId: string
   },
 ) => Promise<void>
 
-test('恢复模式关闭 CI 重试，实际项目覆盖或重试轮次必须在业务副作用前拒绝', async (t) => {
+test('恢复模式关闭 CI 重试，重试或重复执行必须在业务副作用前拒绝', async (t) => {
   const config = new URL('../../playwright.real.config.ts', import.meta.url).href
   const fixture = new URL('../../tests/browser-real/fixture.ts?retry', import.meta.url).href
   const ports = new Set([
@@ -343,12 +344,19 @@ test('恢复模式关闭 CI 重试，实际项目覆盖或重试轮次必须在�
   }
   const [run, options] = fixtures.clientAddress
   assert.equal(options.auto, true)
-  const attempt = (metadata: object, retries: number, retry: number) => {
+  const attempt = (
+    metadata: object,
+    retries: number,
+    retry: number,
+    repeatEach = 1,
+    repeatEachIndex = 0,
+  ) => {
     events.length = 0
     const context = { setExtraHTTPHeaders: () => events.push('headers') }
     return run({ context, baseURL: restored.use.baseURL }, () => events.push('use'), {
       config: { metadata },
-      project: { retries },
+      project: { retries, repeatEach },
+      repeatEachIndex,
       retry,
       testId: 'restore',
     })
@@ -357,13 +365,19 @@ test('恢复模式关闭 CI 重试，实际项目覆盖或重试轮次必须在�
   assert.deepEqual(events, [])
   await assert.rejects(attempt(normal.metadata, 0, 1), /禁止自动重试/u)
   assert.deepEqual(events, [])
+  await assert.rejects(attempt(normal.metadata, 0, 0, 2, 0), /禁止重复执行/u)
+  assert.deepEqual(events, [])
   await attempt(restored.metadata, 0, 0)
   const expected = ['network', 'headers', 'client', 'use', 'verify']
   assert.deepEqual(events, expected)
   restoring = false
   await assert.rejects(attempt(restored.metadata, 0, 1), /禁止自动重试/u)
   assert.deepEqual(events, [])
+  await assert.rejects(attempt(restored.metadata, 0, 0, 1, 1), /禁止重复执行/u)
+  assert.deepEqual(events, [])
   await attempt(normal.metadata, 1, 1)
+  assert.deepEqual(events, expected)
+  await attempt(normal.metadata, 0, 0, 2, 1)
   assert.deepEqual(events, expected)
   delete process.env.CI
   assert.equal((await import(config + '?local')).default.retries, 0)

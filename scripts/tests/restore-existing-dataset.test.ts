@@ -144,7 +144,32 @@ test('已有数据成功收据必须精确匹配冻结身份、操作和全部�
             return JSON.stringify({ ...receipt, ...change })
           },
         }),
-      /收据与冻结身份/u,
+      /禁止自动重放.*收据与冻结身份/u,
+    )
+    assert.equal(calls, 1)
+  }
+})
+
+test('子进程退出成功但缺少有效收据时禁止重放并隐藏输出', () => {
+  const item = fixture()
+  for (const output of ['', 'private-payload']) {
+    let calls = 0
+    assert.throws(
+      () =>
+        verifyRestoredDataset(existingInput(item), {
+          checkout: acceptCheckout,
+          execute: () => {
+            calls++
+            return output
+          },
+        }),
+      (error: unknown) => {
+        assert.ok(error instanceof Error)
+        assert.match(error.message, /登录或注销可能已发生.*禁止自动重放.*收据/u)
+        assert.doesNotMatch(error.message, /private-payload/u)
+        assert.equal(error.cause, undefined)
+        return true
+      },
     )
     assert.equal(calls, 1)
   }
@@ -258,7 +283,7 @@ test('恢复已有数据拒绝错绑工具根及核验期间任一源码漂移',
           },
           execute: () => JSON.stringify(existingReceipt(item)),
         }),
-      /漂移/u,
+      /禁止自动重放.*漂移/u,
     )
   }
 })

@@ -192,8 +192,11 @@ function verificationFailure(error: unknown): Error {
   return new Error(verificationMessage(error))
 }
 
+const verificationWarning =
+  '恢复已有数据核验失败。登录或注销可能已发生，请保留失败现场，禁止自动重放。'
+
 function verificationMessage(error: unknown): string {
-  const generic = '恢复已有数据核验失败。登录或注销可能已发生，请保留失败现场，禁止自动重放。'
+  const generic = verificationWarning
   try {
     if (!error || typeof error !== 'object' || Array.isArray(error)) return generic
     // 只读取子进程错误本身的数据属性，不调用异常对象上的访问器或字符串转换。
@@ -282,10 +285,21 @@ export function verifyRestoredDataset(
     throw verificationFailure(error)
   }
 
-  checkout(coordinatorRoot, coordinatorSha, '恢复证明协调后端')
-  checkout(verifierRoot, verifierSha, '恢复证明核验源码')
-  const result: unknown = parseXtaskJsonReceipt(output)
+  try {
+    checkout(coordinatorRoot, coordinatorSha, '恢复证明协调后端')
+    checkout(verifierRoot, verifierSha, '恢复证明核验源码')
+  } catch {
+    throw new Error(verificationWarning + '执行后源码漂移或无法核验。')
+  }
+  let result: unknown
+  try {
+    result = parseXtaskJsonReceipt(output)
+  } catch {
+    throw new Error(verificationWarning + '未取得可解析的核验收据。')
+  }
   if (!isDeepStrictEqual(result, expected))
-    throw new Error('恢复目标已有数据核验收据与冻结身份、操作或 C52 血缘规模不一致')
+    throw new Error(
+      verificationWarning + '恢复目标已有数据核验收据与冻结身份、操作或 C52 血缘规模不一致',
+    )
   return deepFreeze(result as RestoreDatasetVerification)
 }

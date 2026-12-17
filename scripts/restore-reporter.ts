@@ -22,7 +22,11 @@ import {
 import { bindWorkerTool } from './worker-tool.ts'
 import type { RealBrowserEnvironment } from './real-browser-environment.ts'
 import type { realTestSelection, RestoreEvidenceDescriptor } from './restore-scenarios.ts'
-import { proofPaths, publishProof } from './restore-reporter-publication.ts'
+import {
+  proofPaths,
+  publishProof,
+  requireUnusedProofPaths,
+} from './restore-reporter-publication.ts'
 
 type RestoreReporterOptions = {
   verify?: typeof verifyRuntime
@@ -58,7 +62,28 @@ function boundEvidence(
   return evidence
 }
 
-export default class RestoreReporter implements Pick<Reporter, 'onBegin' | 'onTestEnd'> {
+// Playwright 会复制 reporter 的外层选项，嵌套对象保留本次配置的身份。
+const pending = new WeakMap<object, RestoreReporter | null>()
+
+export function takeRestoreReporter(options: unknown) {
+  if (!options || typeof options !== 'object' || !('expectedRestore' in options)) return
+  const expected = options.expectedRestore
+  if (!expected || typeof expected !== 'object') throw new Error('恢复证明 reporter 预检绑定无效')
+  const reporter = pending.get(expected)
+  pending.set(expected, null)
+  if (
+    !reporter ||
+    reporter.expectedRestore !== expected ||
+    !reporter.browserBinding ||
+    !('browserBinding' in options) ||
+    reporter.browserBinding !== options.browserBinding
+  )
+    throw new Error('恢复证明 reporter 重复、已失效或配置身份不一致')
+  return reporter
+}
+
+export default class RestoreReporter implements Pick<Reporter, 'onTestEnd'> {
+  private prepared = false
   runs: Parameters<typeof buildRestoreEvidence>[0]['runs'][number][] = []
   declare verify: typeof verifyRuntime
   declare checkout: typeof verifiedCheckout
@@ -100,9 +125,11 @@ export default class RestoreReporter implements Pick<Reporter, 'onBegin' | 'onTe
     this.bindTool = bindTool
     this.expectedRestore = expectedRestore
     this.browserBinding = browserBinding
+    if (expectedRestore) pending.set(expectedRestore, pending.has(expectedRestore) ? null : this)
   }
 
-  onBegin(config: Pick<FullConfig, 'projects'>) {
+  prepare(config: Pick<FullConfig, 'projects'>) {
+    this.prepared = false
     this.started = Date.now()
     const expected = this.expectedRestore
     const browser = this.browserBinding
@@ -112,6 +139,7 @@ export default class RestoreReporter implements Pick<Reporter, 'onBegin' | 'onTe
     const target = boundEvidence(browser.restore.targetPlan, expected.target, '恢复目标计划')
     const runtime = boundEvidence(browser.restore.runtimeReceipt, expected.runtime, '恢复运行收据')
     const { bindings, record, manifest } = restoreProofBindings(binding.bytes)
+    requireUnusedProofPaths(proofPaths(record.plan.id))
     const scope = browser.scopeId
     if (!scope || scope !== record.plan.scope_id)
       throw new Error('恢复验收 scope 或后端源码目录未显式绑定')
@@ -199,13 +227,14 @@ export default class RestoreReporter implements Pick<Reporter, 'onBegin' | 'onTe
     this.runtimeDigest = this.verify({ ...this.verification, tool })
     if (this.runtimeDigest !== sha256(runtime.bytes))
       throw new Error('运行产物核验摘要与实际收据不一致')
+    this.prepared = true
   }
 
   onTestEnd(
     test: Pick<TestCase, 'titlePath' | 'annotations'>,
     result: Pick<TestResult, 'status' | 'retry'>,
   ) {
-    if (!this.bindings) return
+    if (!this.prepared) return
     this.runs.push({
       title: test.titlePath(),
       status: result.status,
@@ -217,7 +246,7 @@ export default class RestoreReporter implements Pick<Reporter, 'onBegin' | 'onTe
   }
 
   onEnd(result: Pick<FullResult, 'status'>): { status: 'failed' } | undefined {
-    if (!this.bindings) return
+    if (!this.prepared) return { status: 'failed' }
     try {
       this.checkout(this.runnerRoot, this.runnerSha, '恢复测试 runner 源码')
       this.checkout(this.coordinatorRoot, this.coordinatorSha, '恢复证明协调后端')

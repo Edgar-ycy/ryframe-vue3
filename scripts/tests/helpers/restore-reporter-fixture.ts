@@ -7,6 +7,7 @@ import { sha256 } from '../../build-source-inventory.ts'
 import type { RestoreDatasetAuthorityRecord } from '../../restore-dataset-record.ts'
 import * as restoreProof from '../../restore-proof.ts'
 import RestoreReporter from '../../restore-reporter.ts'
+import setup from '../../restore-global-setup.ts'
 import { restoreLineageFixture } from '../restore-lineage-fixture.ts'
 
 export const { requiredScenarios } = restoreProof
@@ -41,9 +42,9 @@ type FixtureDatasetAuthority = (...args: Parameters<DatasetAuthority>) => {
   lineage: Partial<ReturnType<DatasetAuthority>['lineage']>
 }
 
-export function reporterConfig(baseURL: string): Parameters<RestoreReporter['onBegin']>[0] {
-  // reporter 只访问每个项目的 use.baseURL。
-  const projects = [{ use: { baseURL } }] as Parameters<RestoreReporter['onBegin']>[0]['projects']
+export function reporterConfig(baseURL: string): Parameters<RestoreReporter['prepare']>[0] {
+  // 准备阶段只访问每个项目的 use.baseURL。
+  const projects = [{ use: { baseURL } }] as Parameters<RestoreReporter['prepare']>[0]['projects']
   return { projects }
 }
 
@@ -56,6 +57,7 @@ export function fixture(
     authority: RestoreDatasetAuthorityRecord,
     lineage: LineageFixture,
   ) => FixtureDatasetAuthority,
+  beforeSetup?: (output: string) => void,
 ) {
   const local = path.resolve('.local-tests/node-unit')
   mkdirSync(local, { recursive: true })
@@ -183,7 +185,17 @@ export function fixture(
       datasetAuthority: authority,
     },
   })
-  reporter.onBegin(reporterConfig(value.runtime.endpoints.frontend))
+  beforeSetup?.(output)
+  const config: Parameters<typeof setup>[0] = {
+    ...reporterConfig(value.runtime.endpoints.frontend),
+    reporter: [
+      [
+        './scripts/restore-reporter.ts',
+        { expectedRestore: reporter.expectedRestore, browserBinding },
+      ],
+    ],
+  }
+  setup(config)
   reporter.onTestEnd(
     {
       titlePath: () => ['fixture'],
@@ -196,6 +208,7 @@ export function fixture(
   )
   return {
     reporter,
+    config,
     runtime,
     bindings: value.paths.bindings,
     targetPlan,

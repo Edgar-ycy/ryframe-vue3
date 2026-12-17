@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict'
-import { rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync as createDirectory,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { readFile } from 'node:fs/promises'
 import { registerHooks } from 'node:module'
 import path from 'node:path'
@@ -220,6 +228,30 @@ test('runner 核验失败会在报告目录和服务创建前传播', (t) => {
   }
 })
 
+test('真实 Playwright 调度在恢复准备出错时不会执行用例', (t) => {
+  const local = path.join(root, '.local-tests/node-unit')
+  createDirectory(local, { recursive: true })
+  const output = mkdtempSync(path.join(local, 'restore-dispatch-'))
+  t.after(() => rmSync(output, { recursive: true, force: true }))
+  const cli = fileURLToPath(import.meta.resolve('@playwright/test/cli'))
+  const config = path.resolve(import.meta.dirname, 'helpers/restore-dispatch.config.ts')
+  const run = spawnSync(process.execPath, [cli, 'test', '--config', config, '--output', output], {
+    cwd: root,
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 60_000,
+  })
+  assert.ifError(run.error)
+  assert.equal(run.status, 1, run.stdout + run.stderr)
+  assert.match(run.stdout + run.stderr, /缺少恢复绑定收据预检结果/u)
+  assert.equal(
+    readdirSync(output, { recursive: true }).some(
+      (file) => path.basename(file.toString()) === 'dispatched',
+    ),
+    false,
+  )
+})
+
 test('真实浏览器配置先完成恢复选择，再创建报告目录', async () => {
   const source = await readFile(path.join(root, 'playwright.real.config.ts'), 'utf8')
   const selection = source.indexOf('const restore = realTestSelection(')
@@ -336,9 +368,11 @@ test('恢复模式关闭 CI 重试，重试或重复执行必须在业务副作�
   process.env.CI = 'true'
   const normal = (await import(config + '?normal')).default
   assert.equal(normal.retries, 1)
+  assert.equal(normal.globalSetup, undefined)
   restoring = true
   const restored = (await import(config + '?restore')).default
   assert.equal(restored.retries, 0)
+  assert.equal(restored.globalSetup, './scripts/restore-global-setup.ts')
   const { test: fixtures } = (await import(fixture)) as {
     test: { clientAddress: [AddressFixture, { auto: boolean }] }
   }

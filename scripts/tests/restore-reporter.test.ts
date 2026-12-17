@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { sha256 } from '../build-source-inventory.ts'
+import setup from '../restore-global-setup.ts'
 import type { RestoreFileDescriptor } from '../restore-dataset-record.ts'
 import { fixture, reporterConfig, requiredScenarios } from './helpers/restore-reporter-fixture.ts'
 
@@ -164,13 +165,52 @@ test('任一证明输出已存在时不会留下其他部分收据', (t) => {
   assert.equal(readFileSync(testsOutput, 'utf8'), 'existing')
 })
 
+test('任一旧证明都会在运行核验和用例派发前拒绝，不改动原件', (t) => {
+  for (const suffix of ['', '-runtime', '-tests']) {
+    let previous = ''
+    let checks = 0
+    assert.throws(
+      () =>
+        fixture(
+          t,
+          (digest) => {
+            checks++
+            return digest
+          },
+          undefined,
+          undefined,
+          undefined,
+          (output) => {
+            previous = output.replace(/\.json$/u, suffix + '.json')
+            writeFileSync(previous, 'existing', { flag: 'wx' })
+          },
+        ),
+      /全新|已存在/u,
+    )
+    assert.equal(checks, 0)
+    assert.equal(readFileSync(previous, 'utf8'), 'existing')
+  }
+})
+
+test('全局准备只交接本轮 reporter 一次，缺失或复制的配置不能复用', (t) => {
+  let checks = 0
+  const item = fixture(t, (digest) => {
+    checks++
+    return digest
+  })
+  assert.throws(() => setup(item.config), /重复|失效/u)
+  assert.throws(() => setup({ ...item.config, reporter: [['line']] }), /唯一/u)
+  assert.throws(() => setup(structuredClone(item.config)), /身份|失效/u)
+  assert.equal(checks, 1)
+})
+
 test('恢复输入必须使用绝对普通文件且 scope 必须精确匹配', (t) => {
   const item = fixture(t, (digest) => digest)
   item.browserBinding.restore.bindings = 'bindings.json'
-  assert.throws(() => item.reporter.onBegin(reporterConfig('http://127.0.0.1:4174')), /绝对路径/u)
+  assert.throws(() => item.reporter.prepare(reporterConfig('http://127.0.0.1:4174')), /绝对路径/u)
   item.browserBinding.restore.bindings = item.bindings
   item.browserBinding.scopeId = 'other'
-  assert.throws(() => item.reporter.onBegin(reporterConfig('http://127.0.0.1:4174')), /scope/u)
+  assert.throws(() => item.reporter.prepare(reporterConfig('http://127.0.0.1:4174')), /scope/u)
 })
 
 test('reporter 拒绝与配置预检不一致的恢复绑定', (t) => {
@@ -192,7 +232,7 @@ test('reporter 分别拒绝协调器、核验器与 runner 的根或 SHA 错配'
     const item = fixture(t, (digest) => digest)
     item.browserBinding.restore[field] = changed(item)
     assert.throws(
-      () => item.reporter.onBegin(reporterConfig('http://127.0.0.1:4174')),
+      () => item.reporter.prepare(reporterConfig('http://127.0.0.1:4174')),
       /预检结果不一致/u,
     )
     assert.equal(existsSync(item.output), false)
@@ -203,7 +243,7 @@ test('reporter 拒绝与已登记核验源码不同的实际工具根', (t) => {
   const item = fixture(t, (digest) => digest)
   item.workerTool.root = item.reporter.coordinatorRoot
   assert.throws(
-    () => item.reporter.onBegin(reporterConfig('http://127.0.0.1:4174')),
+    () => item.reporter.prepare(reporterConfig('http://127.0.0.1:4174')),
     /Worker 工具来源根不同/u,
   )
   t.mock.method(console, 'error', () => {})

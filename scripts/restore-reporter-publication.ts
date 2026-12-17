@@ -1,4 +1,4 @@
-import { existsSync, unlinkSync, writeFileSync } from 'node:fs'
+import { lstatSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { evidenceDirectory } from './restore-verification.ts'
 
@@ -9,6 +9,18 @@ export function proofPaths(restoreId: string) {
     proof: `${prefix}.json`,
     runtime: `${prefix}-runtime.json`,
     tests: `${prefix}-tests.json`,
+  }
+}
+
+export function requireUnusedProofPaths(paths: ReturnType<typeof proofPaths>) {
+  for (const file of Object.values(paths)) {
+    try {
+      lstatSync(file)
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') continue
+      throw error
+    }
+    throw new Error('恢复证明输出必须使用全新的演练 ID')
   }
 }
 
@@ -23,8 +35,7 @@ export function publishProof(
     { path: paths.tests, bytes: testsBytes },
     { path: paths.proof, bytes: Buffer.from(JSON.stringify(proof, null, 2) + '\n') },
   ]
-  if (files.some((file) => existsSync(file.path)))
-    throw new Error('恢复证明输出必须使用全新的演练 ID')
+  requireUnusedProofPaths(paths)
   const created: string[] = []
   try {
     for (const file of files) {

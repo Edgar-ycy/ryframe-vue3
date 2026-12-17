@@ -169,7 +169,7 @@ Required 独立重算检查范围，复核证据摘要和实际结果。已选�
 
 恢复导出核验在 `restore.coordinatorDir` 执行，`runtimeDir` 指向协调根下独立的受管收据目录。调用前及成功返回后按预检冻结的 `restoreDatasetAuthority` 核对运行收据和目标计划的路径、长度与摘要。
 
-恢复选择预检、报告器开始和结束阶段以及已有数据 worker 分别根据可信浏览器配置绑定该工具。绑定结果携带只读工具来源根，`restore.verifierDir/verifierSha` 必须匹配该根及其干净提交；`restore.coordinatorDir/coordinatorSha` 独立绑定协调证据，测试 runner 保持第三份来源。测试收据的 `sources.coordinator`、`sources.verifier` 和 `sources.runner` 分别记录根与 SHA，业务证明通过测试收据摘要绑定全部来源，顶层 `verifier_sha` 只表示核验源码。恢复数据权威、已有数据和运行产物核验直接调用登记程序，在原协调后端目录保留原输入和超时，每次调用前后复核工具来源。
+恢复选择预检、Playwright 全局准备、已有数据 worker 和报告器终检分别根据可信浏览器配置绑定该工具。全局准备在派发业务用例前核对本轮报告器身份、三份证明的输出路径、源码、数据血缘及运行状态。报告器缺失或重复、输出已存在或核验失败时，停止派发。核验结果仅在同一进程内交给本轮报告器，结束时重新核验并独占创建证明文件。绑定结果携带只读工具来源根，`restore.verifierDir/verifierSha` 必须匹配该根及其干净提交；`restore.coordinatorDir/coordinatorSha` 独立绑定协调证据，测试 runner 保持第三份来源。测试收据的 `sources.coordinator`、`sources.verifier` 和 `sources.runner` 分别记录根与 SHA，业务证明通过测试收据摘要绑定全部来源，顶层 `verifier_sha` 只表示核验源码。恢复数据权威、已有数据和运行产物核验直接调用登记程序，在原协调后端目录保留原输入和超时，每次调用前后复核工具来源。
 
 现行 [DevEx 前端快速检查工具](scripts/devex-fast.ts) 可以对已登记的 B0 和 B1 测量工作树使用同一入口验证计划。在现行前端检出运行 `node scripts/devex-fast.ts --root <absolute-frontend-root> --arm <b0|b1> --cache-root <absolute-cache-root> --plan`，工具只输出任务 JSON。省略 `--plan` 时执行检查，并在测量工作树的 `.local-tests` 子目录按需创建隔离缓存。两侧覆盖同一九项逻辑检查，使用相同的源码规模规则。B1 的导入检查在同一次 AST 扫描中核验 operation 规则。已登记的正式共同工具链测量继续使用冻结检出中的 `node scripts/devex-fast.mjs` 入口。
 

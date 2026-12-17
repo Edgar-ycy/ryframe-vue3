@@ -49,6 +49,7 @@ for (const directory of [reportDirectory, resultsDirectory]) {
 export default defineConfig({
   testDir: fixture === 'business' ? 'tests/browser-business' : 'tests/browser-real',
   ...restore.selection,
+  ...(environment.restore ? { globalSetup: './scripts/restore-global-setup.ts' } : {}),
   timeout: 120_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,

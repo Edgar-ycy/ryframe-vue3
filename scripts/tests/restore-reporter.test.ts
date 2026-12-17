@@ -4,6 +4,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { sha256 } from '../build-source-inventory.ts'
 import setup from '../restore-global-setup.ts'
+import { captureRestoreProof } from '../restore-staged-proof.ts'
 import type { RestoreFileDescriptor } from '../restore-dataset-record.ts'
 import { fixture, reporterConfig, requiredScenarios } from './helpers/restore-reporter-fixture.ts'
 
@@ -30,6 +31,16 @@ test('全部测试完成后重新核验来源，并保存与证明摘要对应�
   assert.equal(item.reporter.onEnd({ status: 'passed' }), undefined)
   assert.equal(calls, 2)
   assert.equal(item.boundTools.length, 2)
+  for (const suffix of ['', '-tests', '-runtime']) {
+    assert.equal(existsSync(item.output.replace('.json', suffix + '.json')), false)
+  }
+  const publish = captureRestoreProof(
+    item.privateDirectory,
+    item.reporter.restoreId,
+    item.browserBinding.restore,
+  )
+  assert.equal(existsSync(item.output), false)
+  publish()
   const proof: Record<string, unknown> = JSON.parse(readFileSync(item.output).toString())
   const tests: RestoreTestReceipt = JSON.parse(
     readFileSync(item.output.replace('.json', '-tests.json')).toString(),
@@ -62,6 +73,16 @@ test('全部测试完成后重新核验来源，并保存与证明摘要对应�
   assert.equal(proof.dataset_lineage_sha256, item.lineage.datasetLineage.sha256)
   assert.equal(tests.runtime.path, item.output.replace('.json', '-runtime.json'))
   assert.equal(path.dirname(tests.runtime.path), path.dirname(item.output))
+})
+
+test('失败的浏览器结果既不暂存也不发布，不能用第二次结束回调改判', (t) => {
+  const item = fixture(t, (digest) => digest)
+  t.mock.method(console, 'error', () => {})
+  assert.deepEqual(item.reporter.onEnd({ status: 'failed' }), { status: 'failed' })
+  assert.deepEqual(item.reporter.onEnd({ status: 'passed' }), { status: 'failed' })
+  for (const name of ['proof', 'runtime', 'tests'])
+    assert.equal(existsSync(path.join(item.privateDirectory, 'pending-' + name + '.json')), false)
+  assert.equal(existsSync(item.output), false)
 })
 
 test('reporter 开始与结束都重验配置阶段冻结的同一数据权威', (t) => {

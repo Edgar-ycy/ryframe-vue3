@@ -6,7 +6,7 @@ import { loadRealBrowserEnvironment } from './scripts/real-browser-environment.t
 import { verifyBuildReceipt } from './scripts/restore-build.ts'
 import { restoreLocations } from './scripts/restore-private-run.ts'
 import { realTestSelection } from './scripts/restore-scenarios.ts'
-import { bindWorkerTool } from './scripts/worker-tool.ts'
+import { bindRestoreWorkerTool as bindWorkerTool } from './scripts/restore-window.ts'
 
 const root = process.cwd()
 export const environment = loadRealBrowserEnvironment(root)

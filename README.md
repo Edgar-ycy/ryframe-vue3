@@ -156,6 +156,8 @@ corepack pnpm check --stage browser --real --fixture business --server preview -
 
 恢复验收会自动创建并核对当前用户专用的证据目录。Windows 使用绑定的后端工具核对目录所有者和访问控制，Unix 要求目录归当前用户所有且权限为 `0700`。目录已存在但权限不符时，工具会保留原件并停止，请使用干净的独立检出。恢复报告、截图、视频、trace 和 `.local-tests/playwright-real/private-<UUID>/` 内的原始输出可能含登录信息。仅在受限环境内查看，对外只提供脱敏摘要。
 
+Windows 恢复验收需要支持 `__frontend-origin hold-sources` 的同一份后端工具。控制器通过只接受本机连接的命名管道为本轮 Playwright 和 worker 核验来源。启动和结束时完整复核，运行期间逐次核对代次、文件身份、目录成员和绑定。控制器失联、发现漂移或终检失败时本轮无效。私有目录内的临时 `window.json` 仅供本轮使用，禁止复制或复用。
+
 `--generated` 仅用于 `browser --real` 的 core 验收，通过 `playwright.generated.config.ts` 独立选择 `tests/browser-generated/`。使用提供所选生成页面及匹配 API 的隔离环境：订单场景需要包含精确金额和 owner 数据范围的 `order` 模型，目录场景需要包含 JSON、可空 JSON 和布尔字段的系统租户专用 `catalog` 模型；完整套件需要两种模型。core 文件提供当前凭据和实际限流配置，不配置 `restore` 或 `credentialEndpoint`。入口保留原受管控制器、网络约束、预算和身份清理；提供所选生成页面与租户边界的定向证据，不签发原 business 四场景的整套迁移或恢复证明，也不执行这些原场景。`--plan` 只检查参数并展示任务图，配置限制在实际执行前校验。
 
 `generated-tenant-migration.spec.ts` 需要多租户和已完成 up/verify 的 `shared-control`、`shared`、`dedicated-a`、`dedicated-b` 目标。它以原 owner 页面和会话核对三条完整订单的非空迁移，共享场景另验证跨租户拒绝及普通租户不能访问全局 Catalog。场景禁用自动重试，创建响应先留存再断言；新租户、套餐与迁移登记意图及实际标识，订单保留完整响应和行像。资源标记 `retained_for_fixture_teardown`，保留待主控核对，当前尚未绑定自动清理消费者；来源遵守自然 168 小时保留期及正式 finalize 的备份与归属条件，不自动重放未知写入、改时间或按前缀删除。
@@ -169,6 +171,8 @@ corepack pnpm check --stage browser --real --fixture business --server preview -
 登录前，测试 runner 使用 `real_browser.workerTool` 绑定的原生程序执行 `__source-evidence`，只读核验并冻结来源与目标的数据绑定。已有数据场景在 11 个参考租户中读取页面，再调用同一程序的 `__restore-dataset-verify-existing` 核验全部登记岗位样本和 256 个对象。核验仅读取业务数据和对象，登录和注销会修改会话。
 
 业务测试前后，报告器重新绑定 `real_browser.workerTool`，在已登记的协调后端目录执行该程序的 `check recovery runtime verify`，核对运行收据、三端运行身份和完整前端产物。每次原生调用前后复核工具绑定。测试收据分别记录协调后端、核验源码与前端测试 runner 的根目录和提交，业务证明绑定该收据摘要；`verifier_sha` 指向核验源码提交。使用 `cargo xtask data restore verify`，通过 `--coordinator-root` 和 `--coordinator-sha` 绑定原协调证据，由登记的核验源码独立核验。
+
+报告器把运行收据副本、测试收据和业务证明暂存在本轮私有目录。Playwright 正常退出后，父控制器核对三份暂存件。私有目录权限终检、Windows 来源窗口收口和控制文件清理全部成功后，父控制器再次核对原件，依次发布两份收据和业务证明。任一步骤失败时，请保留私有现场核查，禁止手工发布暂存件或自动重试。
 
 双侧恢复比较的 B0 基线使用原前端提交 `0087ea2ecf62530d042b9e52f5c950fb34c66d78`。测试 runner 通过同一恢复入口读取后端运行收据中登记的 `restore-legacy-b0-frontend-build`，由后端原生核验绑定目标计划、原基线来源和完整构建产物。B1 及其他使用 `--real` 的恢复构建会签发 v3 构建收据。普通发布构建核验精确源码身份，不签发恢复构建收据。
 

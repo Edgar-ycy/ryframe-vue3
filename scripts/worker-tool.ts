@@ -29,6 +29,13 @@ type ExecuteWorkerTool = (
   options: ExecFileSyncOptionsWithStringEncoding,
 ) => string
 
+const tokens = new WeakMap<BoundWorkerTool, string>()
+export function boundSourceToken(tool: BoundWorkerTool): string {
+  const token = tokens.get(tool)
+  if (!token) throw new Error('恢复窗口缺少原生来源核验结果')
+  return token
+}
+
 const bindingFile = '.local-tests/frontend-origin-tool.json'
 const policyFile = 'xtask/source-inventory.json'
 const bindingLimit = 4 * 1024 * 1024
@@ -231,7 +238,9 @@ export function bindWorkerTool(workerTool: WorkerTool): BoundWorkerTool {
       }
     }
     verifyFiles()
-    return Object.freeze({ root, executable: executable.path, verifyUnchanged })
+    const tool = Object.freeze({ root, executable: executable.path, verifyUnchanged })
+    tokens.set(tool, token.sha256 as string)
+    return tool
   } catch {
     throw failure()
   }

@@ -1,5 +1,6 @@
 import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import { test as base, type BrowserContext } from '@playwright/test'
+import { bindRestoreWorkerTool } from '../../scripts/restore-window.ts'
 import { guardNetwork } from './network'
 import { fixedClientAddress } from '../../scripts/browser-login-budget.ts'
 import { registerClientAddress } from './client-address'
@@ -17,6 +18,8 @@ export const test = base.extend<{
           throw new Error('恢复业务验收禁止自动重试，请保留失败现场并核对可能已发生的写入。')
         if (info.project.repeatEach !== 1 || info.repeatEachIndex !== 0)
           throw new Error('恢复业务验收禁止重复执行，请保留现场并核对可能已发生的写入。')
+        if (!environment.restore) throw new Error('恢复业务缺少本轮运行绑定')
+        if (process.platform === 'win32') bindRestoreWorkerTool(environment.workerTool)
       }
       const verify = await guardNetwork(context, baseURL)
       // 同一 scope 的 dev、preview 与重跑使用相同客户，不能换地址绕过限流。

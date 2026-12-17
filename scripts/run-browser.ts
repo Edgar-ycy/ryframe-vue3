@@ -2,9 +2,13 @@ import { toolProcessEnvironment } from './tool-inputs.ts'
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { bindWorkerTool } from './worker-tool.ts'
+import { createHash, randomBytes } from 'node:crypto'
+import { bindWorkerTool, boundSourceToken } from './worker-tool.ts'
+import { windowTool, withWindowFile } from './restore-window.ts'
+import { withRestoreWindow, type WindowBinding } from './restore-window-owner.ts'
+import { prepareRestoreCapture } from './restore-staged-proof.ts'
 import { restoreLocations, runPrivateBrowser } from './restore-private-run.ts'
-import { createBrowserControl } from './browser-control.ts'
+import { createBrowserControl, readBrowserControl } from './browser-control.ts'
 import { requireUnusedRealBrowserArtifacts } from './real-browser-artifacts.ts'
 import {
   loadRealBrowserEnvironment,
@@ -87,7 +91,14 @@ export async function runBrowser(
       ...(options.server ? { serverMode: options.server } : {}),
     })
   }
-  const close = createBrowserControl(root, options)
+  const secret =
+    process.platform === 'win32' && options.real ? randomBytes(32).toString('hex') : undefined
+  const close = createBrowserControl(
+    root,
+    options,
+    secret && createHash('sha256').update(secret).digest('hex'),
+  )
+  let publish: (() => void) | undefined
   try {
     const real = options.real ? loadRealBrowserEnvironment(root) : undefined
     if (real) requireUnusedRealBrowserArtifacts(root, real)
@@ -127,19 +138,48 @@ export async function runBrowser(
         })
       })
     if (real?.restore) {
-      const locations = restoreLocations(
-        root,
-        real.serverMode,
-        bindWorkerTool(real.workerTool),
-        true,
-      )
-      await runPrivateBrowser(locations, launch)
+      const restore = real.restore
+      const original = bindWorkerTool(real.workerTool)
+      const run = async (session?: WindowBinding): Promise<() => void> => {
+        if (windows !== Boolean(session)) throw new Error('恢复浏览器来源窗口绑定无效')
+        const held = session ? windowTool(real.workerTool, root, session) : original
+        if (held.executable !== original.executable || held.root !== original.root)
+          throw new Error('来源工具漂移')
+        const locations = restoreLocations(root, real.serverMode, held, true)
+        const capture = prepareRestoreCapture(locations.directory, restore)
+        let complete: (() => void) | undefined
+        await runPrivateBrowser(locations, async (io) => {
+          const executeAndCapture = async () => {
+            await launch(io)
+            complete = capture()
+          }
+          if (session) await withWindowFile(root, locations.directory, session, executeAndCapture)
+          else await executeAndCapture()
+        })
+        if (!complete) throw new Error('恢复浏览器缺少已核验的暂存证明')
+        return complete
+      }
+      if (windows) {
+        const attempt = readBrowserControl(root)?.attempt
+        if (typeof attempt !== 'string' || !secret) throw new Error('缺少恢复控制器代次')
+        publish = await withRestoreWindow(
+          original,
+          attempt,
+          boundSourceToken(original),
+          run,
+          secret,
+        )
+      } else {
+        publish = await run()
+      }
     } else {
       await launch({ env: toolProcessEnvironment(), stdio: 'inherit' })
     }
   } finally {
     close()
   }
+  // 子进程、交接文件、私有目录、来源窗口和控制文件全部正常收口后才可发布。
+  publish?.()
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {

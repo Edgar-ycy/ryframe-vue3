@@ -1,6 +1,7 @@
 import { toolProcessEnvironment } from '../../scripts/tool-inputs.ts'
 import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import type { RealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
+import { bindRestoreWorkerTool } from '../../scripts/restore-window.ts'
 import { bindWorkerTool } from '../../scripts/worker-tool.ts'
 import {
   datasetDigest,
@@ -247,7 +248,7 @@ export async function inspectExportArtifact(
   verifyArtifactInputs(binding, dependencies.authority, receipt)
   let tool: ReturnType<typeof bindWorkerTool>
   try {
-    tool = bindWorkerTool(binding.workerTool)
+    tool = (binding.restore ? bindRestoreWorkerTool : bindWorkerTool)(binding.workerTool)
   } catch {
     throw restoreCommandFailure('binding')
   }

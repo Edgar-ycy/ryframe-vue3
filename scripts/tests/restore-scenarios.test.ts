@@ -339,7 +339,12 @@ const selection = (restore: unknown) => ({ selection: {}, worker: restore })
 export { base as test, selection as realTestSelection }
 export const defineConfig = (config: unknown) => config
 export const mkdirSync = () => undefined
-export const bindWorkerTool = () => ({})
+let disconnected = false
+export function bindRestoreWorkerTool() {
+  if (disconnected) throw new Error('本轮来源失联')
+  events.push('window')
+  return {}
+}
 export const restoreLocations = () => events.push('private')
 export const loadRealBrowserEnvironment = () => ({
   restore: restoring ? {} : undefined,
@@ -375,9 +380,10 @@ test('恢复模式关闭 CI 重试，重试或重复执行必须在业务副作�
     'node:fs',
     './scripts/real-browser-environment.ts',
     './scripts/restore-scenarios.ts',
-    './scripts/worker-tool.ts',
+    './scripts/restore-window.ts',
     './scripts/restore-private-run.ts',
     '../../scripts/real-browser-environment.ts',
+    '../../scripts/restore-window.ts',
     './network',
     './client-address',
   ])
@@ -402,7 +408,7 @@ test('恢复模式关闭 CI 重试，重试或重复执行必须在业务副作�
   assert.equal(normal.globalSetup, undefined)
   restoring = true
   const restored = (await import(config + '?restore')).default
-  assert.deepEqual(events, ['private'])
+  assert.deepEqual(events, ['window', 'private'])
   assert.equal(restored.retries, 0)
   assert.equal(restored.globalSetup, './scripts/restore-global-setup.ts')
   const { test: fixtures } = (await import(fixture)) as {
@@ -435,7 +441,13 @@ test('恢复模式关闭 CI 重试，重试或重复执行必须在业务副作�
   assert.deepEqual(events, [])
   await attempt(restored.metadata, 0, 0)
   const expected = ['network', 'headers', 'client', 'use', 'verify']
-  assert.deepEqual(events, expected)
+  assert.deepEqual(events, process.platform === 'win32' ? ['window', ...expected] : expected)
+  if (process.platform === 'win32') {
+    disconnected = true
+    await assert.rejects(attempt(restored.metadata, 0, 0), /来源失联/u)
+    assert.deepEqual(events, [])
+    disconnected = false
+  }
   restoring = false
   await assert.rejects(attempt(restored.metadata, 0, 1), /禁止自动重试/u)
   assert.deepEqual(events, [])

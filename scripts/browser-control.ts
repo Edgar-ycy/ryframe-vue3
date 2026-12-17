@@ -43,7 +43,7 @@ export function readBrowserControl(root: string): BrowserControl | undefined {
   if (!input) return undefined
   const value = toolObject(
     input.value,
-    ['owner', 'real', 'attempt', 'overrides', 'tools'],
+    ['owner', 'real', 'attempt', 'overrides', 'tools', 'windowKey'],
     '浏览器运行控制文件',
   )
   validateControl(value)
@@ -58,7 +58,11 @@ export function readBrowserControl(root: string): BrowserControl | undefined {
 }
 
 /** 固定运行目录单控制器；独占创建，失败或退出仅清理本次文件。 */
-export function createBrowserControl(root: string, options: BrowserControlOptions): () => void {
+export function createBrowserControl(
+  root: string,
+  options: BrowserControlOptions,
+  windowKey?: string,
+): () => void {
   const selected = loadToolInputs(root)
   checkApplicationPath(root, { directory: true, label: '前端根目录' })
   const directory = path.join(root, '.local-tests')
@@ -84,6 +88,7 @@ export function createBrowserControl(root: string, options: BrowserControlOption
   const tools = selected.files
   const bytes = JSON.stringify({
     tools,
+    windowKey,
     owner: process.pid,
     real: Boolean(options.real),
     attempt,

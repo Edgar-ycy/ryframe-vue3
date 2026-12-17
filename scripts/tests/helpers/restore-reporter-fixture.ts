@@ -98,6 +98,9 @@ export function fixture(
     runnerSha: 'f'.repeat(40),
     scopeId: 'restore-unit',
   }
+  const privateDirectory = path.resolve('.local-tests/playwright-real', 'private-' + randomUUID())
+  mkdirSync(privateDirectory, { mode: 0o700 })
+  t.after(() => rmSync(privateDirectory, { recursive: true, force: true }))
   const output = path.resolve(`.local-tests/playwright-real/restore-${id}.json`)
   for (const suffix of ['', '-runtime', '-tests'])
     t.after(() =>
@@ -144,6 +147,7 @@ export function fixture(
   }
   const reporter = new RestoreReporter({
     browserBinding,
+    stageDirectory: () => privateDirectory,
     checkout,
     bindTool: (selected) => {
       assert.equal(selected, workerTool)
@@ -213,6 +217,7 @@ export function fixture(
     bindings: value.paths.bindings,
     targetPlan,
     output,
+    privateDirectory,
     digest,
     boundTools,
     browserBinding,

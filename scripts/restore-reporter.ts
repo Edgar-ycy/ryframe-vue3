@@ -20,20 +20,29 @@ import {
   verifiedCheckout,
   verifyRuntime,
 } from './restore-verification.ts'
-import { bindWorkerTool } from './worker-tool.ts'
+import { bindRestoreWorkerTool as bindWorkerTool } from './restore-window.ts'
 import type { RealBrowserEnvironment } from './real-browser-environment.ts'
 import type { realTestSelection, RestoreEvidenceDescriptor } from './restore-scenarios.ts'
-import {
-  proofPaths,
-  publishProof,
-  requireUnusedProofPaths,
-} from './restore-reporter-publication.ts'
+import { proofPaths, requireUnusedProofPaths } from './restore-reporter-publication.ts'
+import { stageRestoreProof } from './restore-staged-proof.ts'
+import { readBrowserControl } from './browser-control.ts'
+
+function privateDirectory() {
+  const control = readBrowserControl(process.cwd())
+  if (!control?.real || control.owner === process.pid || typeof control.attempt !== 'string')
+    throw new Error('恢复证明未绑定原浏览器控制器')
+  const directory = path.resolve('.local-tests/playwright-real', 'private-' + control.attempt)
+  if ([process.env.TEMP, process.env.TMP, process.env.TMPDIR].some((item) => item !== directory))
+    throw new Error('恢复证明未绑定本轮私有目录')
+  return directory
+}
 
 type RestoreReporterOptions = {
   verify?: typeof verifyRuntime
   checkout?: typeof verifiedCheckout
   datasetAuthority?: typeof verifyRestoreDatasetAuthority
   bindTool?: typeof bindWorkerTool
+  stageDirectory?: typeof privateDirectory
   expectedRestore?: ReturnType<typeof realTestSelection>['reporter']
   browserBinding?: Pick<RealBrowserEnvironment, 'scopeId' | 'workerTool' | 'restore'>
 }
@@ -85,6 +94,8 @@ export function takeRestoreReporter(options: unknown) {
 
 export default class RestoreReporter implements Pick<Reporter, 'onTestEnd'> {
   private prepared = false
+  private directory = ''
+  private readonly stageDirectory: typeof privateDirectory
   runs: Parameters<typeof buildRestoreEvidence>[0]['runs'][number][] = []
   declare verify: typeof verifyRuntime
   declare checkout: typeof verifiedCheckout
@@ -117,6 +128,7 @@ export default class RestoreReporter implements Pick<Reporter, 'onTestEnd'> {
     checkout = verifiedCheckout,
     datasetAuthority = verifyRestoreDatasetAuthority,
     bindTool = bindWorkerTool,
+    stageDirectory = privateDirectory,
     expectedRestore,
     browserBinding,
   }: RestoreReporterOptions = {}) {
@@ -124,6 +136,7 @@ export default class RestoreReporter implements Pick<Reporter, 'onTestEnd'> {
     this.checkout = checkout
     this.datasetAuthority = datasetAuthority
     this.bindTool = bindTool
+    this.stageDirectory = stageDirectory
     this.expectedRestore = expectedRestore
     this.browserBinding = browserBinding
     if (expectedRestore) pending.set(expectedRestore, pending.has(expectedRestore) ? null : this)
@@ -141,6 +154,7 @@ export default class RestoreReporter implements Pick<Reporter, 'onTestEnd'> {
     const runtime = boundEvidence(browser.restore.runtimeReceipt, expected.runtime, '恢复运行收据')
     const { bindings, record, manifest } = restoreProofBindings(binding.bytes)
     requireUnusedProofPaths(proofPaths(record.plan.id))
+    this.directory = this.stageDirectory()
     const scope = browser.scopeId
     if (!scope || scope !== record.plan.scope_id)
       throw new Error('恢复验收 scope 或后端源码目录未显式绑定')
@@ -248,6 +262,7 @@ export default class RestoreReporter implements Pick<Reporter, 'onTestEnd'> {
 
   onEnd(result: Pick<FullResult, 'status'>): { status: 'failed' } | undefined {
     if (!this.prepared) return { status: 'failed' }
+    this.prepared = false
     let stage = '源码和工具来源终检'
     try {
       this.checkout(this.runnerRoot, this.runnerSha, '恢复测试 runner 源码')
@@ -302,8 +317,15 @@ export default class RestoreReporter implements Pick<Reporter, 'onTestEnd'> {
         runs: this.runs,
         status: result.status,
       })
-      stage = '证明发布'
-      publishProof(outputs, evidence.proof, runtime.bytes, evidence.testsBytes)
+      stage = '证明暂存'
+      if (this.stageDirectory() !== this.directory) throw new Error('恢复证明私有目录发生变化')
+      stageRestoreProof(
+        this.directory,
+        this.restoreId,
+        evidence.proof,
+        runtime.bytes,
+        evidence.testsBytes,
+      )
     } catch (error) {
       console.error(restoreDiagnostic(error) ?? `恢复${stage}失败`)
       return { status: 'failed' }

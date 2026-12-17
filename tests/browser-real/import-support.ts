@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { bindRestoreWorkerTool } from '../../scripts/restore-window.ts'
 import { bindWorkerTool } from '../../scripts/worker-tool.ts'
 
 const XLSX_MEDIA_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -116,8 +117,8 @@ async function prepareFixture(
   const output = info.outputPath(`${username}.xlsx`)
   const templateContent = await readFile(template)
   const templateSha256 = sha256(templateContent)
-  const { workerTool, backendDir: backend } = loadRealBrowserEnvironment()
-  const tool = bindWorkerTool(workerTool)
+  const { workerTool, restore, backendDir: backend } = loadRealBrowserEnvironment()
+  const tool = (restore ? bindRestoreWorkerTool : bindWorkerTool)(workerTool)
   try {
     const stdout = execFileSync(
       tool.executable,

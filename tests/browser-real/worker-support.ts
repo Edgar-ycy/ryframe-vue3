@@ -2,6 +2,7 @@ import { toolProcessEnvironment } from '../../scripts/tool-inputs.ts'
 import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import { execFile } from 'node:child_process'
 import path from 'node:path'
+import { bindRestoreWorkerTool } from '../../scripts/restore-window.ts'
 import { bindWorkerTool, parseWorkerJson } from '../../scripts/worker-tool.ts'
 
 type WorkerOperation = 'start' | 'stop' | 'crash' | 'status'
@@ -60,12 +61,13 @@ export async function controlWorker(
 ): Promise<'running' | 'stopped'> {
   const {
     workerTool,
+    restore,
     backendDir: backend,
     runtimeDir: runtime,
     scopeId: scope,
   } = loadRealBrowserEnvironment()
   if (!backend || !runtime || !scope) throw new Error('Worker 测试缺少明确的后端、运行目录或 scope')
-  const tool = bindWorkerTool(workerTool)
+  const tool = (restore ? bindRestoreWorkerTool : bindWorkerTool)(workerTool)
   const input = JSON.stringify({
     format_version: 1,
     kind: 'ryframe-full-stack-worker',

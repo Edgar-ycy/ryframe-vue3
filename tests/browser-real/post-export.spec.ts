@@ -6,7 +6,11 @@ import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { act, isolatedName, login } from './support'
 import { expectCleanDiagnostics, observeDiagnostics } from '../browser/support/diagnostics'
-import { inspectExportArtifact, verifyDownloadedExportContent } from './artifact-support'
+import {
+  inspectExportArtifact,
+  verifyArtifactInputs,
+  verifyDownloadedExportContent,
+} from './artifact-support'
 import type { ExportJob } from '@/api/modules/exportJob'
 
 test('真实岗位增改查删、已应用筛选导出、Worker 下载与删除', async ({ page }, info) => {
@@ -14,7 +18,7 @@ test('真实岗位增改查删、已应用筛选导出、Worker 下载与删除'
   const metadata = info.config.metadata.restoreDatasetAuthority
   const authority =
     environment.restore || metadata !== undefined ? restoreDatasetAuthority(metadata) : undefined
-  if (authority && !environment.restore) throw new Error('恢复对象验收缺少运行绑定')
+  verifyArtifactInputs(environment, authority)
   const name = isolatedName('岗位')
   const code = isolatedName('post')
   const diagnostics = observeDiagnostics(page)

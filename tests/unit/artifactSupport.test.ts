@@ -281,6 +281,60 @@ it('恢复对象命令使用协调根和冻结的两份原件，拒绝错配、�
   }
 })
 
+it('岗位导出在登录前拒绝恢复收据目录越界和任一原件漂移，普通模式不要求恢复目录', async () => {
+  const root = mkdtempSync(path.join(realpathSync(tmpdir()), 'export-preflight-'))
+  const { binding: restored, authority } = restoreInputs(root)
+  const { runtimeDir, restore } = restored
+  const login = vi.fn().mockRejectedValue(new Error('已进入登录'))
+  const act = vi.fn()
+  type Scenario = (input: { page: object }, info: { config: { metadata: object } }) => Promise<void>
+  const register = vi.fn<(title: string, run: Scenario) => void>()
+  const environment = vi.fn()
+  vi.doMock('../browser-real/fixture', () => ({ test: register }))
+  vi.doMock('@playwright/test', () => ({ expect }))
+  vi.doMock('../browser-real/support', () => ({ act, login, isolatedName: () => 'fixture' }))
+  vi.doMock('../browser/support/diagnostics', () => ({ observeDiagnostics: vi.fn() }))
+  vi.doMock('../../scripts/real-browser-environment.ts', () => ({
+    loadRealBrowserEnvironment: environment,
+  }))
+  try {
+    await import('../browser-real/post-export.spec')
+    expect(register).toHaveBeenCalledTimes(1)
+    const run = register.mock.calls[0][1]
+    const enter = (input: typeof binding, metadata: object) => {
+      environment.mockReturnValue(input)
+      return run({ page: {} }, { config: { metadata } })
+    }
+    const metadata = { restoreDatasetAuthority: authority }
+    mkdirSync(runtimeDir, { recursive: true })
+    writeFileSync(restore.runtimeReceipt, 'runtime.json')
+    writeFileSync(restore.targetPlan, 'target.json')
+    for (const invalid of [root, path.dirname(runtimeDir)]) {
+      await expect(enter({ ...restored, runtimeDir: invalid }, metadata)).rejects.toThrow(
+        '独立目录',
+      )
+    }
+    for (const file of [restore.runtimeReceipt, restore.targetPlan]) {
+      writeFileSync(file, path.basename(file).toUpperCase())
+      await expect(enter(restored, metadata)).rejects.toThrow('不一致')
+      writeFileSync(file, path.basename(file))
+    }
+    expect(login).not.toHaveBeenCalled()
+    await expect(enter(restored, metadata)).rejects.toThrow('已进入登录')
+    await expect(enter(binding, {})).rejects.toThrow('已进入登录')
+    expect(login).toHaveBeenCalledTimes(2)
+    expect(act).not.toHaveBeenCalled()
+    expect(bindWorkerTool).not.toHaveBeenCalled()
+  } finally {
+    vi.doUnmock('../browser-real/fixture')
+    vi.doUnmock('@playwright/test')
+    vi.doUnmock('../browser-real/support')
+    vi.doUnmock('../browser/support/diagnostics')
+    vi.doUnmock('../../scripts/real-browser-environment.ts')
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 describe('下载内容与物理对象收据', () => {
   const content = Buffer.from('verified export')
   const receipt = {

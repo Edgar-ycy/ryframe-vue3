@@ -134,10 +134,11 @@ export function verifyDownloadedExportContent(
 
 type ArtifactBinding = NonNullable<ArtifactInspectionDependencies['binding']>
 
-function verifyArtifactInputs(
+/** 登录前核对恢复目录和原件，取得导出任务 ID 后每次命令前后再核对实际收据路径。 */
+export function verifyArtifactInputs(
   binding: ArtifactBinding,
-  receipt: string,
-  authority?: RestoreDatasetAuthorityRecord,
+  authority: RestoreDatasetAuthorityRecord | undefined,
+  receipt?: string,
 ): void {
   const restore = binding.restore
   if (!restore && !authority) return
@@ -149,7 +150,7 @@ function verifyArtifactInputs(
     !relative ||
     path.isAbsolute(relative) ||
     relative.split(path.sep).includes('..') ||
-    !samePath(path.dirname(receipt), output)
+    (receipt !== undefined && !samePath(path.dirname(receipt), output))
   )
     throw new Error('恢复对象收据必须位于协调根 .local-tests 下的独立目录')
   for (const [file, expected, label] of [
@@ -157,7 +158,8 @@ function verifyArtifactInputs(
     [restore.targetPlan, authority.target_plan, '恢复目标计划'],
   ] as const) {
     const original = evidenceFile(file, label)
-    if (samePath(original.path, receipt)) throw new Error('恢复对象收据不得覆盖登记原件')
+    if (receipt !== undefined && samePath(original.path, receipt))
+      throw new Error('恢复对象收据不得覆盖登记原件')
     sameDescriptor(
       { path: original.path, bytes: original.bytes.length, sha256: datasetDigest(original.bytes) },
       expected,
@@ -236,7 +238,7 @@ export async function inspectExportArtifact(
     throw new Error('对象清理验收的任务或收据路径无效')
   }
   const binding = dependencies.binding ?? loadRealBrowserEnvironment()
-  verifyArtifactInputs(binding, receipt, dependencies.authority)
+  verifyArtifactInputs(binding, dependencies.authority, receipt)
   const tool = bindWorkerTool(binding.workerTool)
   const invocation = artifactInspectionInvocation(
     tool.executable,
@@ -264,6 +266,6 @@ export async function inspectExportArtifact(
     throw error
   }
   if (!outcome.ok) throw outcome.error
-  verifyArtifactInputs(binding, receipt, dependencies.authority)
+  verifyArtifactInputs(binding, dependencies.authority, receipt)
   return outcome.value
 }

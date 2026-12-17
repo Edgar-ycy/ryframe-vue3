@@ -57,7 +57,8 @@ export function createWindowsAttributeCheck(
     let attributes: unknown
     let code: unknown
     try {
-      attributes = api.attributes(file)
+      // Node 已在逐级检查中解析每个路径分量。Win32 原生调用也要能读取超过 MAX_PATH 的同一路径。
+      attributes = api.attributes(file.length >= 260 ? path.win32.toNamespacedPath(file) : file)
       if (attributes === 0xffffffff) code = api.lastError()
     } catch {
       throw failure(label, 'Windows 属性调用失败；原生调用未完成，禁止降级读取')

@@ -42,6 +42,31 @@ function fakeNative(attributes: (file: string) => unknown, lastError = () => 5) 
   return { check: createWindowsAttributeCheck(load), calls }
 }
 
+test('长路径按原分量读取 Win32 属性，仍拒绝重解析点', () => {
+  const file = path.win32.join('D:\\', '目录'.repeat(80), '父目录'.repeat(43), '窗口.json')
+  const observed: string[] = []
+  const native = fakeNative((value) => {
+    observed.push(value)
+    return 0x400
+  })
+  assert.throws(() => native.check(file, '长路径'), /重解析点/u)
+  assert.deepEqual(observed, [path.win32.toNamespacedPath(file)])
+})
+
+test(
+  'Windows 实际核验超过 260 字符的受管文件及其祖先',
+  { skip: process.platform !== 'win32' },
+  (t) => {
+    const root = fixture(t)
+    const directory = path.join(root, '证据'.repeat(55), '保留'.repeat(56))
+    fs.mkdirSync(directory, { recursive: true })
+    const file = path.join(directory, '窗口.json')
+    fs.writeFileSync(file, '{}', { flag: 'wx' })
+    assert.ok(file.length >= 260)
+    assert.equal(checkApplicationPath(file), file)
+  },
+)
+
 test('Native 接口宽字符签名、uint32 协议及只读 DLL 懒缓存', () => {
   const observed: string[] = []
   const native = fakeNative((file) => {

@@ -168,6 +168,12 @@ export async function runBrowser(
           boundSourceToken(original),
           run,
           secret,
+          {
+            backend: restore.coordinatorDir,
+            runtime: restore.runtimeReceipt,
+            target: restore.targetPlan,
+            directory: real.runtimeDir,
+          },
         )
       } else {
         publish = await run()

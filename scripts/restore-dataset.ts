@@ -26,6 +26,7 @@ import {
 } from './restore-verification.ts'
 import { toolProcessEnvironment } from './tool-inputs.ts'
 import { invokeWorkerTool, type BoundWorkerTool } from './worker-tool.ts'
+import { requestWindowTarget } from './restore-window.ts'
 import { parseXtaskJsonReceipt } from './xtask-receipt.ts'
 
 export interface RestoreDatasetVerification {
@@ -80,7 +81,7 @@ function authorityCommand(
   input: RestoreDatasetAuthorityInput,
   runtime: DatasetEvidenceFile,
   targetPlan: DatasetEvidenceFile,
-  execute: ExecuteDatasetTool,
+  execute?: ExecuteDatasetTool,
 ): unknown {
   const output = invokeRestoreCheck(
     'authority',
@@ -103,7 +104,17 @@ function authorityCommand(
       maxBuffer: 1024 * 1024,
       env: toolProcessEnvironment(),
     },
-    execute,
+    execute ??
+      (process.platform === 'win32'
+        ? () =>
+            requestWindowTarget(input.tool, {
+              action: 'authority',
+              job: '',
+              backend: input.backendRoot,
+              runtime: runtime.path,
+              target: targetPlan.path,
+            })
+        : execFileSync),
   )
   try {
     const response = exactObject(
@@ -122,7 +133,7 @@ function authorityCommand(
 /** 在任何业务会话前调用后端唯一只读 validator，并冻结当前目标与 C52 数据来源。 */
 export function verifyRestoreDatasetAuthority(
   input: RestoreDatasetAuthorityInput,
-  { expected, execute = execFileSync, read = evidenceFile }: DatasetAuthorityOptions = {},
+  { expected, execute, read = evidenceFile }: DatasetAuthorityOptions = {},
 ): Readonly<VerifiedRestoreDatasetAuthority> {
   const root = evidenceDirectory(input.backendRoot, '恢复证明协调后端')
   const runtime = stableFile(input.runtimeReceipt, '恢复运行收据', read)

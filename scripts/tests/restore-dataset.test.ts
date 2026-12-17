@@ -1,6 +1,7 @@
 import { toolProcessEnvironment } from '../tool-inputs.ts'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
 import path from 'node:path'
 import test from 'node:test'
 import {
@@ -217,3 +218,49 @@ test('只读预检只报告安全退出信息，调用期间输入漂移不能�
     }
   }
 })
+
+let request: (tool: unknown, target: unknown) => string
+export const requestWindowTarget = (tool: unknown, target: unknown) => request(tool, target)
+export const execFileSync = () => assert.fail('恢复预检不得回退 CLI')
+
+test(
+  'Windows 数据权威绑定原目标，窗口失败不重试，来源检查仍前后执行',
+  { skip: process.platform !== 'win32' },
+  async (t) => {
+    const entry = new URL('../restore-dataset.ts?target', import.meta.url).href
+    const hooks = registerHooks({
+      resolve(specifier, context, nextResolve) {
+        if (
+          context.parentURL === entry &&
+          ['node:child_process', './restore-window.ts'].includes(specifier)
+        )
+          return { url: import.meta.url, shortCircuit: true }
+        return nextResolve(specifier, context)
+      },
+    })
+    t.after(() => hooks.deregister())
+    const dataset = (await import(entry)) as typeof import('../restore-dataset.ts')
+    for (const fault of [false, true]) {
+      const item = fixture()
+      let calls = 0
+      request = (tool, target) => {
+        calls++
+        assert.equal(tool, item.input.tool)
+        assert.deepEqual(target, {
+          action: 'authority',
+          job: '',
+          backend: item.coordinatorRoot,
+          runtime: item.input.runtimeReceipt,
+          target: item.input.targetPlan,
+        })
+        if (fault) throw new Error('PRIVATE')
+        return JSON.stringify({ ok: true, result: { value: item.authority } })
+      }
+      const run = () => dataset.verifyRestoreDatasetAuthority(item.input)
+      if (fault) assert.throws(run, /^Error: 后端恢复数据只读预检失败$/u)
+      else assert.deepEqual(run().authority, item.authority)
+      assert.equal(calls, 1)
+      assert.deepEqual(item.toolChecks, ['verify', 'verify'])
+    }
+  },
+)

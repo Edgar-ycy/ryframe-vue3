@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createHmac } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { Duplex, PassThrough, Readable } from 'node:stream'
 import test from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
@@ -183,5 +183,122 @@ test('标准输入、连接、写入和读取均有独立总时限且不重试',
     assert.deepEqual(await result, failure)
     assert.equal(connections, stage === 'input' ? 0 : 1)
     assert.equal(writes, stage === 'write' || stage === 'read' ? 1 : 0)
+  }
+})
+
+function targetMac(fields: Fields, action: string, job: string, result?: string) {
+  const parts = [
+    result === undefined ? 'target' : 'result',
+    fields.attempt,
+    String(fields.pid),
+    fields.binding,
+    fields.token,
+    fields.challenge,
+    action,
+    job,
+  ]
+  if (result !== undefined) parts.push(createHash('sha256').update(result).digest('hex'))
+  return createHmac('sha256', Buffer.from(secret, 'hex')).update(parts.join('\n')).digest('hex')
+}
+
+function response(fields: Fields, action: string, job: string, result: string) {
+  return { ...fields, action, job, result, mac: targetMac(fields, action, job, result) }
+}
+
+const targetInput = (action: string, job: string) =>
+  Readable.from([line({ ...identity, secret, action, job })])
+
+test('三种目标调用分别签名并核对原始 JSON 字节，不能复用同一任务的上次响应', async () => {
+  for (const [action, job] of [
+    ['authority', ''],
+    ['snapshot', '42'],
+    ['verify-deleted', '9223372036854775807'],
+  ]) {
+    const result = JSON.stringify({ value: '中文\\测试'.repeat(1024) })
+    let previous: Buffer | undefined
+    const recorded: Buffer[] = []
+    const { connect, calls } = fixture((request, fields) => {
+      recorded.push(line({ ...fields, action, job, mac: targetMac(fields, action, job) }))
+      previous ??= line(response(fields, action, job, result))
+      return [previous.subarray(0, request.length), previous.subarray(request.length)]
+    })
+    assert.deepEqual(await restoreWindowClient(targetInput(action, job), connect), {
+      code: 0,
+      stdout: result,
+      stderr: '',
+    })
+    assert.deepEqual(await restoreWindowClient(targetInput(action, job), connect), failure)
+    assert.equal(calls.length, 2)
+    for (const [index, call] of calls.entries()) {
+      assert.equal(call.pipe, '\\\\.\\pipe\\ryframe-restore-' + identity.attempt)
+      assert.deepEqual(call.requests, [recorded[index]])
+      assert.equal(call.requests[0].includes(secret), false)
+    }
+  }
+})
+
+test('目标操作和任务越界、非规范帧、摘要错配、其他操作和超限结果均失败关闭', async () => {
+  const blocked = fixture(() => [])
+  for (const [action, job] of [
+    ['authority', '1'],
+    ['snapshot', ''],
+    ['verify-deleted', '0'],
+    ['snapshot', '01'],
+    ['snapshot', '9223372036854775808'],
+    ['snapshot', '../42'],
+    ['runtime', '42'],
+  ])
+    assert.deepEqual(await restoreWindowClient(targetInput(action, job), blocked.connect), failure)
+  assert.equal(blocked.calls.length, 0)
+
+  const result = '{"secret":"PRIVATE"}'
+  const valid = (f: Fields) => response(f, 'snapshot', '42', result)
+  const invalid: Reply[] = [
+    (_, f) => [line(signed('verified', f))],
+    (_, f) => [line(response(f, 'verify-deleted', '42', result))],
+    (_, f) => [line(response(f, 'snapshot', '41', result))],
+    (_, f) => [line(response({ ...f, pid: 43 }, 'snapshot', '42', result))],
+    (_, f) => [line({ ...valid(f), result: '{}' })],
+    (_, f) => [line({ ...valid(f), extra: 'PRIVATE' })],
+    (_, f) => [line({ ...valid(f), mac: secret })],
+    (_, f) => [line(valid(f)), Buffer.from('PRIVATE')],
+    (_, f) => [line(response(f, 'snapshot', '42', result + '\n'))],
+    (_, f) => [line(response(f, 'snapshot', '42', '{"a":1,"a":2}'))],
+    (_, f) => [line(response(f, 'snapshot', '42', JSON.stringify({ a: 'a'.repeat(65536) })))],
+  ]
+  for (const reply of invalid) {
+    const { connect, calls } = fixture(reply)
+    assert.deepEqual(await restoreWindowClient(targetInput('snapshot', '42'), connect), failure)
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].requests.length, 1)
+  }
+})
+
+test('目标请求连接不超过 5 秒，总时限包含连接和响应，不因收到分片续期', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const action of ['authority', 'snapshot', 'verify-deleted']) {
+    for (const connected of [true, false]) {
+      const job = action === 'authority' ? '' : '42'
+      let writes = 0
+      const socket = new Duplex({
+        read() {},
+        write(_data, _encoding, done) {
+          writes++
+          done()
+          socket.push(Buffer.from('{"attempt":'))
+        },
+      })
+      const pending = restoreWindowClient(targetInput(action, job), () => socket)
+      await nextTurn()
+      const budget = connected ? (job ? 45_000 : 300_000) : 5_000
+      t.mock.timers.tick(4_999)
+      if (connected) socket.emit('connect')
+      await nextTurn()
+      t.mock.timers.tick(budget - 5_000)
+      assert.equal(socket.destroyed, false)
+      t.mock.timers.tick(1)
+      assert.deepEqual(await pending, failure)
+      assert.equal(writes, connected ? 1 : 0)
+    }
   }
 })

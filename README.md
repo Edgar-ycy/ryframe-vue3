@@ -156,6 +156,8 @@ corepack pnpm check --stage browser --real --fixture business --server preview -
 
 恢复验收会自动创建并核对当前用户专用的证据目录。Windows 使用绑定的后端工具核对目录所有者和访问控制，Unix 要求目录归当前用户所有且权限为 `0700`。目录已存在但权限不符时，工具会保留原件并停止，请使用干净的独立检出。恢复报告、截图、视频、trace 和 `.local-tests/playwright-real/private-<UUID>/` 内的原始输出可能含登录信息。仅在受限环境内查看，对外只提供脱敏摘要。
 
+仅 Windows 正式恢复验收要求在系统的 `Program Files` 目录下安装 64 位 Git for Windows。控制器核对 `Git\cmd\git.exe` 和 `Git\mingw64\bin\git.exe` 及其上级目录，拒绝重解析点。后端核验工具所在目录和工作目录均不得含有同名 `git.exe`。控制器只把 `Git\cmd` 加入目标核验进程的 `PATH`，不沿用父进程的搜索路径。
+
 Windows 恢复验收需要支持 `__frontend-origin hold-sources` 的同一份后端工具。控制器通过只接受本机连接的命名管道为本轮 Playwright 和 worker 核验来源。启动和结束时完整复核，运行期间逐次核对代次、文件身份、目录成员和绑定。控制器失联、发现漂移或终检失败时本轮无效。私有目录内的临时 `window.json` 仅供本轮使用，禁止复制或复用。
 
 `--generated` 仅用于 `browser --real` 的 core 验收，通过 `playwright.generated.config.ts` 独立选择 `tests/browser-generated/`。使用提供所选生成页面及匹配 API 的隔离环境：订单场景需要包含精确金额和 owner 数据范围的 `order` 模型，目录场景需要包含 JSON、可空 JSON 和布尔字段的系统租户专用 `catalog` 模型；完整套件需要两种模型。core 文件提供当前凭据和实际限流配置，不配置 `restore` 或 `credentialEndpoint`。入口保留原受管控制器、网络约束、预算和身份清理；提供所选生成页面与租户边界的定向证据，不签发原 business 四场景的整套迁移或恢复证明，也不执行这些原场景。`--plan` 只检查参数并展示任务图，配置限制在实际执行前校验。
@@ -168,7 +170,9 @@ Windows 恢复验收需要支持 `__frontend-origin hold-sources` 的同一份�
 
 恢复演练中，`backendDir` 仍指向业务后端。`runtimeDir` 使用维护流程在 `coordinatorDir` 的 `.local-tests` 下提供的独立可写收据子目录。导出对象快照与删除复核在协调根执行，绑定 `runtimeReceipt` 和 `targetPlan`。恢复快照额外包含 `runtime_sha256` 和 `target_plan_sha256`，普通验收拒绝这两个字段。
 
-登录前，测试 runner 使用 `real_browser.workerTool` 绑定的原生程序执行 `__source-evidence`，只读核验并冻结来源与目标的数据绑定。已有数据场景在 11 个参考租户中读取页面，再调用同一程序的 `__restore-dataset-verify-existing` 核验全部登记岗位样本和 256 个对象。核验仅读取业务数据和对象，登录和注销会修改会话。
+登录前，测试 runner 使用 `real_browser.workerTool` 绑定的原生程序只读核验并冻结来源与目标的数据绑定。Windows 通过本轮受管管道提交 `authority`、`snapshot` 和 `verify-deleted` 请求，分别核对数据权威、导出快照与删除结果。管道连接限时 5 秒，数据权威请求总限时 300 秒，导出请求每次总限时 45 秒。认证或核验失败时停止，保留现场，不切换命令或重发。其他平台继续用 `__source-evidence` 和原导出核验命令。
+
+已有数据场景在 11 个参考租户中读取页面，再调用同一程序的 `__restore-dataset-verify-existing` 核验全部登记岗位样本和 256 个对象。核验仅读取业务数据和对象，登录和注销会修改会话。
 
 业务测试前后，报告器重新绑定 `real_browser.workerTool`，在已登记的协调后端目录执行该程序的 `check recovery runtime verify`，核对运行收据、三端运行身份和完整前端产物。每次原生调用前后复核工具绑定。测试收据分别记录协调后端、核验源码与前端测试 runner 的根目录和提交，业务证明绑定该收据摘要；`verifier_sha` 指向核验源码提交。使用 `cargo xtask data restore verify`，通过 `--coordinator-root` 和 `--coordinator-sha` 绑定原协调证据，由登记的核验源码独立核验。
 

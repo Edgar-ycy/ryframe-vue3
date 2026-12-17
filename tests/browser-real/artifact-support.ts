@@ -1,7 +1,7 @@
 import { toolProcessEnvironment } from '../../scripts/tool-inputs.ts'
 import { loadRealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
 import type { RealBrowserEnvironment } from '../../scripts/real-browser-environment.ts'
-import { bindRestoreWorkerTool } from '../../scripts/restore-window.ts'
+import { bindRestoreWorkerTool, requestWindowArtifact } from '../../scripts/restore-window.ts'
 import { bindWorkerTool } from '../../scripts/worker-tool.ts'
 import {
   datasetDigest,
@@ -20,6 +20,7 @@ import { parseJson } from '../../scripts/resource-render/json.ts'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
+import { setTimeout as yieldToBrowser } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { parseXtaskJsonReceipt } from '../../scripts/xtask-receipt.ts'
 
@@ -37,6 +38,8 @@ interface ArtifactInspectionDependencies {
   binding?: Pick<RealBrowserEnvironment, 'backendDir' | 'runtimeDir' | 'workerTool'> &
     Partial<Pick<RealBrowserEnvironment, 'restore'>>
   authority?: RestoreDatasetAuthorityRecord
+  pollDeadline?: number
+  active?: () => boolean
   environment?: NodeJS.ProcessEnv
   execute?: (invocation: ReturnType<typeof artifactInspectionInvocation>) => Promise<string>
 }
@@ -241,11 +244,25 @@ export async function inspectExportArtifact(
   receipt: string,
   dependencies: ArtifactInspectionDependencies = {},
 ): Promise<ArtifactInspectionState> {
+  const started = performance.now()
   if (!snowflakeId(jobId) || !path.isAbsolute(receipt)) {
     throw new Error('对象清理验收的任务或收据路径无效')
   }
   const binding = dependencies.binding ?? loadRealBrowserEnvironment()
+  const managed = binding.restore && process.platform === 'win32'
+  const deadline = Math.min(started + 45_000, dependencies.pollDeadline ?? Infinity)
+  const checkTime = () => {
+    if (
+      !Number.isFinite(deadline) ||
+      performance.now() >= deadline ||
+      dependencies.active?.() === false
+    )
+      throw restoreCommandFailure(operation, { code: 'ETIMEDOUT' })
+  }
+  if (managed) checkTime()
   verifyArtifactInputs(binding, dependencies.authority, receipt)
+  if (managed && receipt !== path.join(binding.runtimeDir, 'export-artifact-' + jobId + '.json'))
+    throw new Error('恢复对象收据文件名与当前导出任务不一致')
   let tool: ReturnType<typeof bindWorkerTool>
   try {
     tool = (binding.restore ? bindRestoreWorkerTool : bindWorkerTool)(binding.workerTool)
@@ -263,12 +280,28 @@ export async function inspectExportArtifact(
   let outcome: { ok: true; value: ArtifactInspectionState } | { ok: false; error: Error }
   let received = false
   try {
-    const stdout = await (dependencies.execute ?? executeInvocation)(invocation)
+    if (managed) {
+      await yieldToBrowser(1)
+      checkTime()
+    }
+    const stdout =
+      managed && !dependencies.execute
+        ? await requestWindowArtifact(
+            tool,
+            {
+              action: operation,
+              job: jobId,
+              directory: binding.runtimeDir,
+              receipt,
+            },
+            deadline,
+          )
+        : await (dependencies.execute ?? executeInvocation)(invocation)
     received = true
     outcome = { ok: true, value: parseArtifactInspection(stdout, operation, jobId) }
   } catch (error) {
-    if (!received) outcome = { ok: false, error: restoreCommandFailure(operation, error) }
-    else if (restoreDiagnostic(error) && error instanceof Error) outcome = { ok: false, error }
+    if (restoreDiagnostic(error) && error instanceof Error) outcome = { ok: false, error }
+    else if (!received) outcome = { ok: false, error: restoreCommandFailure(operation, error) }
     else outcome = { ok: false, error: restoreCommandFailure('artifactResult') }
   }
   try {
@@ -280,5 +313,9 @@ export async function inspectExportArtifact(
   }
   if (!outcome.ok) throw outcome.error
   verifyArtifactInputs(binding, dependencies.authority, receipt)
+  if (managed) {
+    await yieldToBrowser(1)
+    checkTime()
+  }
   return outcome.value
 }

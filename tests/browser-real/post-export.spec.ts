@@ -104,7 +104,10 @@ test('真实岗位增改查删、已应用筛选导出、Worker 下载与删除'
   await download.saveAs(destination)
   expect((await stat(destination)).size).toBeGreaterThan(100)
   const receipt = path.join(environment.runtimeDir, `export-artifact-${jobId}.json`)
-  expect(await inspectExportArtifact('snapshot', jobId, receipt, { authority })).toBe('present')
+  const active = () => info.status === 'passed'
+  expect(await inspectExportArtifact('snapshot', jobId, receipt, { authority, active })).toBe(
+    'present',
+  )
   verifyDownloadedExportContent(
     await readFile(receipt, 'utf8'),
     jobId,
@@ -118,11 +121,23 @@ test('真实岗位增改查删、已应用筛选导出、Worker 下载与删除'
   expect(deleted.request().postDataJSON()).toEqual({ ids: [jobId] })
   expect(deleted.request().headers()['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/u)
   await expect(completed).toHaveCount(0)
+  const pollDeadline =
+    environment.restore && process.platform === 'win32' ? performance.now() + 45_000 : undefined
   await expect
-    .poll(() => inspectExportArtifact('verify-deleted', jobId, receipt, { authority }), {
-      timeout: 45_000,
-    })
+    .poll(
+      () =>
+        inspectExportArtifact('verify-deleted', jobId, receipt, {
+          authority,
+          active,
+          pollDeadline,
+        }),
+      {
+        timeout: 45_000,
+      },
+    )
     .toBe('deleted')
+  if (pollDeadline !== undefined && (performance.now() >= pollDeadline || !active()))
+    throw new Error('对象删除核验已超时，保留现场，禁止自动重放')
 
   await act(page, 'GET', '/api/v1/system/posts', () => page.goto('/system/post'))
   await act(page, 'GET', '/api/v1/system/posts', async () => {

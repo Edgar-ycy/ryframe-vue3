@@ -5,6 +5,7 @@ import path from 'node:path'
 import { datasetDigest, restoreDatasetAuthority } from '../../scripts/restore-dataset-record.ts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { bindWorkerTool } from '../../scripts/worker-tool.ts'
+import { requestWindowArtifact } from '../../scripts/restore-window.ts'
 
 import {
   inspectExportArtifact,
@@ -13,6 +14,10 @@ import {
 } from '../browser-real/artifact-support'
 
 vi.mock('../../scripts/worker-tool.ts', () => ({ bindWorkerTool: vi.fn() }))
+vi.mock('../../scripts/restore-window.ts', () => ({
+  bindRestoreWorkerTool: (input: typeof binding.workerTool) => bindWorkerTool(input),
+  requestWindowArtifact: vi.fn(),
+}))
 
 const toolRoot = path.resolve('测试 空间/工具来源 N')
 const executable = path.join(toolRoot, 'verified-tool.exe')
@@ -248,7 +253,7 @@ it('恢复对象命令使用协调根和冻结的两份原件，拒绝错配、�
   try {
     const inputs = restoreInputs(root)
     const { runtimeDir, restore } = inputs.binding
-    const receipt = path.join(runtimeDir, 'receipt.json')
+    const receipt = path.join(runtimeDir, 'export-artifact-42.json')
     mkdirSync(runtimeDir, { recursive: true })
     writeFileSync(restore.runtimeReceipt, 'runtime.json')
     writeFileSync(restore.targetPlan, 'target.json')
@@ -287,6 +292,10 @@ it('恢复对象命令使用协调根和冻结的两份原件，拒绝错配、�
     await expect(attempt({ binding: inputs.binding })).rejects.toThrow('缺少')
     await expect(attempt({ binding, authority })).rejects.toThrow('缺少')
     await expect(attempt(inputs, receiptPath)).rejects.toThrow('独立目录')
+    if (process.platform === 'win32') {
+      for (const name of ['receipt.json', 'export-artifact-43.json', 'export-artifact-042.json'])
+        await expect(attempt(inputs, path.join(runtimeDir, name))).rejects.toThrow('文件名')
+    }
     for (const change of [
       { runtime: { ...authority.runtime, bytes: 1 } },
       { runtime: { ...authority.runtime, path: restore.targetPlan } },
@@ -307,6 +316,150 @@ it('恢复对象命令使用协调根和冻结的两份原件，拒绝错配、�
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+it.runIf(process.platform === 'win32')('恢复对象仅走本轮窗口，拒绝时不重发仍终检', async () => {
+  const root = mkdtempSync(path.join(realpathSync(tmpdir()), 'window-artifact-'))
+  try {
+    const inputs = restoreInputs(root)
+    const { runtimeDir, restore } = inputs.binding
+    const receipt = path.join(runtimeDir, 'export-artifact-42.json')
+    mkdirSync(runtimeDir, { recursive: true })
+    writeFileSync(restore.runtimeReceipt, 'runtime.json')
+    writeFileSync(restore.targetPlan, 'target.json')
+    const request = vi.mocked(requestWindowArtifact).mockReset()
+    for (const action of ['snapshot', 'verify-deleted'] as const) {
+      const state = action === 'snapshot' ? 'present' : 'deleted'
+      request.mockResolvedValueOnce(JSON.stringify({ job_id: '42', state }))
+      await expect(inspectExportArtifact(action, '42', receipt, inputs)).resolves.toBe(state)
+      expect(request).toHaveBeenLastCalledWith(
+        expect.objectContaining({ verifyUnchanged }),
+        {
+          action,
+          job: '42',
+          directory: runtimeDir,
+          receipt,
+        },
+        expect.any(Number),
+      )
+    }
+    request.mockImplementationOnce(() => {
+      throw new Error('PRIVATE')
+    })
+    await expect(inspectExportArtifact('snapshot', '42', receipt, inputs)).rejects.toThrow(
+      '导出对象快照未确认',
+    )
+    expect(request).toHaveBeenCalledTimes(3)
+    expect(verifyUnchanged).toHaveBeenCalledTimes(3)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it.runIf(process.platform !== 'win32')('非 Windows 恢复命令保留同目录自选收据路径', async () => {
+  const root = mkdtempSync(path.join(realpathSync(tmpdir()), 'restore-cli-'))
+  try {
+    const inputs = restoreInputs(root)
+    const { runtimeDir, restore } = inputs.binding
+    const receipt = path.join(runtimeDir, 'existing-name.json')
+    mkdirSync(runtimeDir, { recursive: true })
+    writeFileSync(restore.runtimeReceipt, 'runtime.json')
+    writeFileSync(restore.targetPlan, 'target.json')
+    const execute = vi.fn().mockResolvedValue('{"job_id":"42","state":"present"}')
+    await expect(
+      inspectExportArtifact('snapshot', '42', receipt, { ...inputs, execute }),
+    ).resolves.toBe('present')
+    expect(execute).toHaveBeenCalledTimes(1)
+    expect(execute.mock.calls[0][0].arguments).toContain(receipt)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it.runIf(process.platform === 'win32')(
+  '单次含准备与终检，删除轮询不重置时限，达到截止不交付结果',
+  async () => {
+    const root = mkdtempSync(path.join(realpathSync(tmpdir()), 'window-deadline-'))
+    let now = 100
+    let active = true
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+    try {
+      const inputs = restoreInputs(root)
+      const { runtimeDir, restore } = inputs.binding
+      const receipt = path.join(runtimeDir, 'export-artifact-42.json')
+      mkdirSync(runtimeDir, { recursive: true })
+      writeFileSync(restore.runtimeReceipt, 'runtime.json')
+      writeFileSync(restore.targetPlan, 'target.json')
+      const request = vi.mocked(requestWindowArtifact).mockReset()
+      const accept = vi.fn()
+      const inspect = (pollDeadline?: number) =>
+        inspectExportArtifact(
+          pollDeadline === undefined ? 'snapshot' : 'verify-deleted',
+          '42',
+          receipt,
+          {
+            ...inputs,
+            pollDeadline,
+            active: () => active,
+          },
+        ).then((state) => {
+          if (state !== 'pending') accept(state)
+        })
+
+      vi.mocked(bindWorkerTool).mockClear()
+      await expect(inspect(now)).rejects.toThrow('超时')
+      expect(bindWorkerTool).not.toHaveBeenCalled()
+      const tool = { root: toolRoot, executable, verifyUnchanged }
+      vi.mocked(bindWorkerTool).mockImplementationOnce(() => {
+        now += 45_000
+        return tool
+      })
+      await expect(inspect()).rejects.toThrow('超时')
+      vi.mocked(bindWorkerTool).mockImplementationOnce(() => {
+        setTimeout(() => {
+          active = false
+        }, 0)
+        return tool
+      })
+      await expect(inspect()).rejects.toThrow('超时')
+      active = true
+      expect(request).not.toHaveBeenCalled()
+
+      const until = now + 45_000
+      request.mockResolvedValueOnce('{"job_id":"42","state":"pending"}')
+      await inspect(until)
+      now = until - 2
+      request.mockResolvedValueOnce('{"job_id":"42","state":"deleted"}')
+      verifyUnchanged.mockImplementationOnce(() => {
+        now = until
+      })
+      await expect(inspect(until)).rejects.toThrow('超时')
+      expect(request.mock.calls.map((call) => call[2])).toEqual([until, until])
+      await expect(inspect(until)).rejects.toThrow('超时')
+      expect(request).toHaveBeenCalledTimes(2)
+
+      for (const elapsed of [45_000, 45_001, 44_999]) {
+        request.mockImplementationOnce(async () => {
+          now += elapsed
+          return '{"job_id":"42","state":"present"}'
+        })
+        if (elapsed < 45_000) await inspect()
+        else await expect(inspect()).rejects.toThrow('超时')
+      }
+      request.mockResolvedValueOnce('{"job_id":"42","state":"present"}')
+      verifyUnchanged.mockImplementationOnce(() => {
+        setTimeout(() => {
+          active = false
+        }, 0)
+      })
+      await expect(inspect()).rejects.toThrow('超时')
+      expect(accept.mock.calls).toEqual([['present']])
+      expect(request).toHaveBeenCalledTimes(6)
+    } finally {
+      clock.mockRestore()
+      rmSync(root, { recursive: true, force: true })
+    }
+  },
+)
 
 it('岗位导出在登录前拒绝恢复收据目录越界和任一原件漂移，普通模式不要求恢复目录', async () => {
   const root = mkdtempSync(path.join(realpathSync(tmpdir()), 'export-preflight-'))

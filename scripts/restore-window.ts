@@ -1,11 +1,15 @@
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { closeSync, fstatSync, lstatSync, openSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readManagedJson, unchangedManagedJson } from './application-config-files.ts'
 import { readBrowserControl } from './browser-control.ts'
-import { validateWorkerTool, type WorkerTool } from './real-browser-environment.ts'
+import {
+  loadRealBrowserEnvironment,
+  validateWorkerTool,
+  type WorkerTool,
+} from './real-browser-environment.ts'
 import type { WindowBinding } from './restore-window-owner.ts'
 import { bindWorkerTool, type BoundWorkerTool } from './worker-tool.ts'
 
@@ -51,13 +55,121 @@ export function windowBytes(session: WindowBinding) {
   return JSON.stringify({ attempt, pid, binding, token, secret })
 }
 
-function request(session: WindowBinding) {
+type TargetRequest =
+  | { action: 'authority'; job: ''; backend: string; runtime: string; target: string }
+  | { action: 'snapshot' | 'verify-deleted'; job: string; receipt: string; directory: string }
+
+type ArtifactRequest = Exclude<TargetRequest, { action: 'authority' }>
+type AuthorityRequest = Exclude<TargetRequest, ArtifactRequest>
+const targets = new WeakMap<
+  BoundWorkerTool,
+  { session: WindowBinding; check: (target: TargetRequest) => void }
+>()
+
+export function requestWindowTarget(tool: BoundWorkerTool, target: AuthorityRequest): string {
+  const held = targets.get(tool)
+  if (!held || target.action !== 'authority') throw refused()
+  try {
+    held.check(target)
+    try {
+      return request(held.session, target)
+    } finally {
+      held.check(target)
+    }
+  } catch {
+    throw refused()
+  }
+}
+
+// 对象请求必须让出事件循环，保留 Playwright 的用例与轮询截止时间。
+export async function requestWindowArtifact(
+  tool: BoundWorkerTool,
+  target: ArtifactRequest,
+  deadline: number,
+): Promise<string> {
+  const held = targets.get(tool)
+  if (!held || !Number.isFinite(deadline)) throw refused()
+  const { action, job } = target
+  if (action !== 'snapshot' && action !== 'verify-deleted') throw refused()
+  const { attempt, pid, binding, token, secret } = held.session
+  try {
+    held.check(target)
+    const input = JSON.stringify({ attempt, pid, binding, token, secret, action, job }) + '\n'
+    const remaining = Math.floor(deadline - performance.now())
+    if (remaining < 1) throw refused()
+    let output: string
+    try {
+      output = await new Promise<string>((resolve, reject) => {
+        let failed = false
+        const child = execFile(
+          process.execPath,
+          [client],
+          {
+            timeout: Math.min(remaining, 45_000),
+            maxBuffer: 64 * 1024,
+            encoding: 'buffer',
+            windowsHide: true,
+            env: { SystemRoot: process.env.SystemRoot },
+          },
+          (error, stdout, stderr) => {
+            if (failed || error || stderr.length || !stdout.length) return reject(refused())
+            try {
+              const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(stdout)
+              if (/[\r\n]/u.test(text)) return reject(refused())
+              resolve(text)
+            } catch {
+              reject(refused())
+            }
+          },
+        )
+        if (!child.stdin) return reject(refused())
+        child.stdin.on('error', () => {
+          failed = true
+        })
+        child.stdin.end(input)
+      })
+    } finally {
+      held.check(target)
+    }
+    if (performance.now() >= deadline) throw refused()
+    return output
+  } catch {
+    throw refused()
+  }
+}
+
+function checkTarget(root: string, target: TargetRequest) {
+  const { restore, runtimeDir } = loadRealBrowserEnvironment(root)
+  if (!restore) throw refused()
+  if (target.action === 'authority') {
+    const equal = (original: string, current: string) =>
+      path.resolve(original).toLowerCase() === path.resolve(current).toLowerCase()
+    if (
+      target.job !== '' ||
+      !equal(restore.coordinatorDir, target.backend) ||
+      !equal(restore.runtimeReceipt, target.runtime) ||
+      !equal(restore.targetPlan, target.target)
+    )
+      throw refused()
+  } else if (
+    (target.action !== 'snapshot' && target.action !== 'verify-deleted') ||
+    typeof target.job !== 'string' ||
+    !/^[1-9][0-9]{0,18}$/u.test(target.job) ||
+    BigInt(target.job) > 9_223_372_036_854_775_807n ||
+    target.directory !== runtimeDir ||
+    target.receipt !== path.join(runtimeDir, 'export-artifact-' + target.job + '.json')
+  )
+    throw refused()
+}
+
+function request(session: WindowBinding, target?: AuthorityRequest): string {
   const { attempt, pid, binding, token, secret } = session
+  const action = target?.action
+  const job = target?.job
   const result = spawnSync(process.execPath, [client], {
-    input: JSON.stringify({ attempt, pid, binding, token, secret }) + '\n',
-    encoding: 'utf8',
-    timeout: 40000,
-    maxBuffer: 4096,
+    input: JSON.stringify({ attempt, pid, binding, token, secret, action, job }) + '\n',
+    timeout: target ? 300_000 : 40_000,
+    maxBuffer: target ? 1024 * 1024 : 4096,
     windowsHide: true,
     stdio: 'pipe',
     env: { SystemRoot: process.env.SystemRoot },
@@ -66,10 +178,13 @@ function request(session: WindowBinding) {
     result.error ||
     result.status !== 0 ||
     result.signal ||
-    result.stdout !== 'verified\n' ||
-    result.stderr !== ''
+    !result.stdout?.length ||
+    result.stderr?.length !== 0
   )
     throw refused()
+  const stdout = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(result.stdout)
+  if (target ? /[\r\n]/u.test(stdout) : stdout !== 'verified\n') throw refused()
+  return stdout
 }
 
 // 父控制器在创建私有目录前直接使用内存中的密钥。子进程仅从本轮受保护目录取一次。
@@ -130,7 +245,21 @@ export function windowTool(
       }
     }
     verifyUnchanged()
-    return Object.freeze({ root: selected.root, executable: executable.path, verifyUnchanged })
+    const tool = Object.freeze({
+      root: selected.root,
+      executable: executable.path,
+      verifyUnchanged,
+    })
+    if (!parent)
+      targets.set(tool, {
+        session,
+        check(target) {
+          local()
+          checkTarget(root, target)
+          local()
+        },
+      })
+    return tool
   } catch {
     throw refused()
   }

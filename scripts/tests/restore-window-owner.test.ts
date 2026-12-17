@@ -52,6 +52,7 @@ function fixture(t: TestContext) {
   let runs = 0
   let checks = 0
   let launches = 0
+  const gitPaths: (string | undefined)[] = []
   const sent: string[] = []
   const events: string[] = []
   const calls: WindowBinding[] = []
@@ -74,9 +75,10 @@ function fixture(t: TestContext) {
     assert.equal(options?.windowsHide, true)
     assert.equal(options?.stdio, 'pipe')
     assert.equal(options?.env?.APP_ENV, 'test')
+    gitPaths.push(options?.env?.PATH)
     assert.ok(
       Object.keys(options?.env ?? {}).every((key) =>
-        /^(?:SystemRoot|WINDIR|TEMP|TMP|APP_ENV)$/iu.test(key),
+        /^(?:SystemRoot|WINDIR|TEMP|TMP|APP_ENV|PATH)$/iu.test(key),
       ),
     )
     const child = Object.assign(new EventEmitter(), {
@@ -119,11 +121,12 @@ function fixture(t: TestContext) {
   })
   return {
     tool,
+    gitPaths,
     sent,
     events,
     calls,
     counts: () => ({ runs, checks, launches }),
-    invoke(next: Response = {}) {
+    invoke(next: Response = {}, target?: Parameters<typeof withRestoreWindow>[5]) {
       response = next
       return withRestoreWindow(
         tool,
@@ -137,6 +140,7 @@ function fixture(t: TestContext) {
           return 123
         },
         secret,
+        target,
       )
     },
   }
@@ -151,6 +155,7 @@ test('首帧绑定真实清单字节与工具 PID，等待 finish、EOF、正常
   const result = f.invoke({ hold })
   await nextTurn()
   assert.deepEqual(f.events, ['run', 'eof'])
+  assert.deepEqual(f.gitPaths, [undefined])
   assert.deepEqual(f.sent, [
     line({ attempt, secret, root: f.tool.root, binding, bytes: manifest.length, token }),
     'finish\n',
@@ -228,6 +233,26 @@ test('业务失败和双故障都只收口一次，私有错误不进入公开�
   assert.deepEqual(f.counts(), { runs: 3, checks: 3, launches: 3 })
 })
 
+test('目标失败仅公开明确登记的阶段，拒绝带附加内容的近似阶段名', async (t) => {
+  const f = fixture(t)
+  for (const [stage, detail] of [
+    ['target_binding', /目标绑定失败/u],
+    ['target_terminal', /目标完整终检失败/u],
+    ['target_operation_or_terminal', /目标核验或终检失败/u],
+    ['target_operation_and_checkpoint', /目标操作与检查点均失败/u],
+    ['target_authority', /恢复数据只读预检失败/u],
+    ['target_snapshot', /导出对象快照未确认/u],
+    ['target_deleted', /对象删除核验未确认/u],
+    ['target_snapshot_PRIVATE' + secret, /管道中断或输出无效/u],
+  ] as const) {
+    const reply = line({ kind: 'source-window-failed', stage })
+    await assert.rejects(
+      f.invoke(stage === 'target_binding' ? { first: reply, code: 2 } : { last: reply, code: 2 }),
+      redacted(detail),
+    )
+  }
+})
+
 test('无检查、收据或进程身份漂移、进程失联及工具漂移均不可签发成功', async (t) => {
   const f = fixture(t)
   const cases: Response[] = [
@@ -249,4 +274,44 @@ test('无检查、收据或进程身份漂移、进程失联及工具漂移均�
     await assert.rejects(f.invoke(response), redacted(/终检失败/u))
   }
   assert.deepEqual(f.counts(), { runs: cases.length, checks: cases.length, launches: cases.length })
+})
+
+test('目标窗口仅在首帧标准输入绑定四个路径，缺项或相对路径不启动', async (t) => {
+  const f = fixture(t)
+  const root = f.tool.root
+  const restore = {
+    backend: root,
+    runtime: path.join(root, 'runtime.json'),
+    target: path.join(root, 'target.json'),
+    directory: path.join(root, '.local-tests', 'export'),
+  }
+  for (const key of Object.keys(restore)) {
+    await assert.rejects(f.invoke({}, { ...restore, [key]: 'PRIVATE' }), redacted(/启动失败/u))
+  }
+  assert.equal(f.counts().launches, 0)
+  if (process.platform === 'win32') {
+    const shadow = path.join(root, 'git.exe')
+    fs.writeFileSync(shadow, 'PRIVATE')
+    await assert.rejects(f.invoke({}, restore), redacted(/启动失败.*Git/u))
+    fs.unlinkSync(shadow)
+    assert.equal(f.counts().launches, 0)
+    t.mock.property(process, 'env', {
+      ...process.env,
+      PATH: '.;PRIVATE;',
+      ProgramFiles: root,
+      GIT_EXEC_PATH: root,
+      GIT_CONFIG_COUNT: '1',
+    })
+  }
+  assert.equal(await f.invoke({}, restore), 123)
+  if (process.platform === 'win32') {
+    assert.equal(f.gitPaths.length, 1)
+    assert.match(f.gitPaths[0] ?? '', /^[a-z]:\\[^;]+\\Git\\cmd$/iu)
+    assert.ok(!f.gitPaths[0]?.startsWith(root))
+  }
+  assert.deepEqual(f.sent, [
+    line({ attempt, secret, root, binding, bytes: manifest.length, token, restore }),
+    'finish\n',
+  ])
+  assert.deepEqual(f.calls, [{ ...identity, secret }])
 })

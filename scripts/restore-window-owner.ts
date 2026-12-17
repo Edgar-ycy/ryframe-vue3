@@ -1,8 +1,10 @@
 import childProcess, { type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { readManagedJson } from './application-config-files.ts'
+import { checkApplicationPath } from './application-config-paths.ts'
 import { parseJson } from './resource-render/json.ts'
 import type { BoundWorkerTool } from './worker-tool.ts'
 
@@ -12,6 +14,13 @@ export interface WindowBinding {
   readonly binding: string
   readonly token: string
   readonly secret: string
+}
+
+interface TargetBinding {
+  readonly backend: string
+  readonly runtime: string
+  readonly target: string
+  readonly directory: string
 }
 
 type Identity = Omit<WindowBinding, 'secret'>
@@ -36,6 +45,13 @@ const reasons = new Map([
   ['binding_request', '首次持有失败（请求）'],
   ['binding_input', '首次持有失败（输入）'],
   ['binding_manifest', '首次持有失败（清单）'],
+  ['target_binding', '目标绑定失败'],
+  ['target_terminal', '目标完整终检失败'],
+  ['target_operation_or_terminal', '目标核验或终检失败'],
+  ['target_operation_and_checkpoint', '目标操作与检查点均失败'],
+  ['target_authority', '恢复数据只读预检失败'],
+  ['target_snapshot', '导出对象快照未确认'],
+  ['target_deleted', '对象删除核验未确认'],
   ['drift', '来源漂移'],
   ['terminal', '完整终检失败'],
   ['operation_and_terminal', '核验与完整终检均失败'],
@@ -50,7 +66,56 @@ function failure(message: string, error?: unknown) {
   return result
 }
 
-function launch(tool: BoundWorkerTool, attempt: string, token: string, secret: string) {
+function targetBinding(restore: TargetBinding) {
+  const { backend, runtime, target, directory } = restore
+  const paths = [backend, runtime, target, directory]
+  if (
+    paths.some(
+      (file) => typeof file !== 'string' || !path.isAbsolute(file) || /[\r\n\0]/u.test(file),
+    ) ||
+    new Set(paths.map((file) => path.resolve(file).toLowerCase())).size !== paths.length
+  )
+    throw failure('恢复窗口目标参数无效')
+  return { backend, runtime, target, directory }
+}
+
+// 目标投影需调用 Git。只向 Rust 提供系统安装的 Git for Windows 入口，禁止继承搜索路径。
+const invalidGit = new Error('恢复窗口 Git 路径核对未通过')
+function restoreGitDirectory(tool: BoundWorkerTool) {
+  try {
+    const koffi: typeof import('koffi') = createRequire(import.meta.url)('koffi')
+    const folder = koffi
+      .load('shell32.dll')
+      .func('int32_t __stdcall SHGetFolderPathW(void *, int32_t, void *, uint32_t, void *)')
+    const buffer = Buffer.alloc(260 * 2)
+    const programFiles = 0x26 // CSIDL_PROGRAM_FILES
+    if (folder(null, programFiles, null, 0, buffer) !== 0) throw invalidGit
+    const text = buffer.toString('utf16le')
+    const end = text.indexOf('\0')
+    const base = text.slice(0, end)
+    if (end < 4 || !/^[a-z]:\\[^;\r\n"]+$/iu.test(base)) throw invalidGit
+    const home = path.join(base, 'Git')
+    const directory = path.join(home, 'cmd')
+    const label = '恢复窗口 Git'
+    checkApplicationPath(path.join(directory, 'git.exe'), { label })
+    checkApplicationPath(path.join(home, 'mingw64', 'bin', 'git.exe'), { label })
+    for (const dir of new Set([tool.root, path.dirname(tool.executable)])) {
+      if (checkApplicationPath(path.join(dir, 'git.exe'), { label, optional: true }))
+        throw invalidGit
+    }
+    return directory
+  } catch {
+    throw invalidGit
+  }
+}
+
+function launch(
+  tool: BoundWorkerTool,
+  attempt: string,
+  token: string,
+  secret: string,
+  restore?: TargetBinding,
+) {
   const root = tool.root
   if (
     os.platform() !== 'win32' ||
@@ -69,12 +134,21 @@ function launch(tool: BoundWorkerTool, attempt: string, token: string, secret: s
   if (!file || !file.bytes.length || file.bytes.length > 4 * 1024 * 1024)
     throw failure('恢复来源窗口绑定无效')
   const binding = file.source.sha256
-  const open = JSON.stringify({ attempt, secret, root, binding, bytes: file.bytes.length, token })
+  const open = JSON.stringify({
+    attempt,
+    secret,
+    root,
+    binding,
+    bytes: file.bytes.length,
+    token,
+    restore: restore === undefined ? undefined : targetBinding(restore),
+  })
   if (Buffer.byteLength(open) + 1 > 16_384) throw failure('恢复来源窗口输入超限')
   const env: NodeJS.ProcessEnv = { APP_ENV: 'test' }
   for (const [key, value] of Object.entries(process.env)) {
     if (/^(?:SystemRoot|WINDIR|TEMP|TMP)$/iu.test(key)) env[key] = value
   }
+  if (restore && process.platform === 'win32') env.PATH = restoreGitDirectory(tool)
   const child = childProcess.spawn(tool.executable, ['__frontend-origin', 'hold-sources'], {
     cwd: root,
     env,
@@ -208,11 +282,13 @@ export async function withRestoreWindow<T>(
   token: string,
   run: (binding: WindowBinding) => Promise<T>,
   secret: string,
+  restore?: TargetBinding,
 ): Promise<T> {
   let window: ReturnType<typeof launch>
   try {
-    window = launch(tool, attempt, token, secret)
+    window = launch(tool, attempt, token, secret, restore)
   } catch (error) {
+    if (error === invalidGit) throw failure('恢复来源窗口启动失败，系统 Git 目录无效或存在同名程序')
     throw failure('恢复来源窗口启动失败', error)
   }
   const { child, binding, open } = window

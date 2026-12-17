@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import { registerHooks } from 'node:module'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { createBrowserControl, readBrowserControl } from '../browser-control.ts'
+import { createBrowserControl, readBrowserControl as originalControl } from '../browser-control.ts'
 import { withWindowFile } from '../restore-window.ts'
 import type { WindowBinding } from '../restore-window-owner.ts'
 import { hash } from './application-config-fixture.ts'
@@ -23,7 +24,7 @@ function redacted(error: unknown) {
 function setup(t: TestContext) {
   const { root } = configured(t)
   const close = createBrowserControl(root, { real: true }, windowKey)
-  const control = readBrowserControl(root)
+  const control = originalControl(root)
   assert.ok(control && typeof control.attempt === 'string')
   assert.equal(control.owner, process.pid)
   assert.equal(control.real, true)
@@ -169,5 +170,143 @@ test('同内容换文件和同文件改内容均保留冲突现场，业务同�
     } finally {
       close()
     }
+  }
+})
+
+export { validateWorkerTool } from '../real-browser-environment.ts'
+export function readBrowserControl(root: string) {
+  return { ...originalControl(root), owner: process.pid + 1 }
+}
+export function loadRealBrowserEnvironment(root: string) {
+  return {
+    restore: {
+      coordinatorDir: root,
+      runtimeReceipt: path.join(root, 'runtime.json'),
+      targetPlan: path.join(root, 'target.json'),
+    },
+    runtimeDir: path.join(root, '.local-tests', 'artifacts'),
+  }
+}
+
+type Start = { input: string; timeout: number; maxBuffer: number; env: NodeJS.ProcessEnv }
+const launches: Start[] = []
+let exit = 0
+export function spawnSync(program: string, args: string[], options: Start) {
+  launches.push(options)
+  assert.equal(program, process.execPath)
+  assert.equal(args.length, 1)
+  assert.equal(path.basename(args[0]), 'restore-window-client.ts')
+  assert.deepEqual(options.env, { SystemRoot: process.env.SystemRoot })
+  const stdout = options.input.includes('"action"') ? '{"ok":true}' : 'verified\n'
+  return {
+    status: exit,
+    signal: null,
+    stdout: Buffer.from(stdout),
+    stderr: Buffer.from(exit ? 'PRIVATE ' + secret : ''),
+  }
+}
+
+export function execFile(
+  program: string,
+  args: string[],
+  options: Omit<Start, 'input'>,
+  callback: (error: Error | null, stdout: Buffer, stderr: Buffer) => void,
+) {
+  return {
+    stdin: {
+      on() {},
+      end(input: string) {
+        const reply = spawnSync(program, args, { ...options, input })
+        queueMicrotask(() =>
+          callback(exit ? new Error('PRIVATE') : null, reply.stdout, reply.stderr),
+        )
+      },
+    },
+  }
+}
+
+test('只在本轮子进程窗口内发送目标请求，标准输入不附加路径，失败无回退', async (t) => {
+  const entry = new URL('../restore-window.ts?child', import.meta.url).href
+  const ports = new Set([
+    'node:child_process',
+    './browser-control.ts',
+    './real-browser-environment.ts',
+  ])
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (context.parentURL === entry && ports.has(specifier))
+        return { url: import.meta.url, shortCircuit: true }
+      return nextResolve(specifier, context)
+    },
+  })
+  t.after(() => hooks.deregister())
+  const { windowTool, requestWindowTarget, requestWindowArtifact } = (await import(
+    entry
+  )) as typeof import('../restore-window.ts')
+  const { root, directory, session, close } = setup(t)
+  const file = path.join(root, '.local-tests/frontend-origin-tool.json')
+  const bytes = JSON.stringify({ executable: { path: path.join(root, 'native.exe') } })
+  fs.writeFileSync(file, bytes, { flag: 'wx' })
+  const binding = { path: file, bytes: Buffer.byteLength(bytes), sha256: hash(bytes) }
+  const active = { ...session, binding: binding.sha256 }
+  const { runtimeDir, restore } = loadRealBrowserEnvironment(root)
+  const snapshot = {
+    action: 'snapshot',
+    job: '42',
+    directory: runtimeDir,
+    receipt: path.join(runtimeDir, 'export-artifact-42.json'),
+  } as const
+  let held: ReturnType<typeof windowTool> | undefined
+  try {
+    await withWindowFile(root, directory, active, async () => {
+      const tool = windowTool({ root, binding }, root)
+      held = tool
+      assert.equal(
+        requestWindowTarget(tool, {
+          action: 'authority',
+          job: '',
+          backend: root,
+          runtime: restore.runtimeReceipt,
+          target: restore.targetPlan,
+        }),
+        '{"ok":true}',
+      )
+      const deadline = performance.now() + 45_000
+      await assert.rejects(requestWindowArtifact(tool, snapshot, performance.now()), redacted)
+      assert.equal(launches.length, 2)
+      const reply = requestWindowArtifact(tool, snapshot, deadline)
+      assert.ok(reply instanceof Promise)
+      assert.equal(await reply, '{"ok":true}')
+      for (const invalid of [
+        { ...snapshot, job: '43' },
+        { ...snapshot, receipt: path.join(root, 'export-artifact-42.json') },
+        { ...snapshot, directory: root },
+      ])
+        await assert.rejects(requestWindowArtifact(tool, invalid, deadline), redacted)
+      await assert.rejects(requestWindowArtifact({ ...tool }, snapshot, deadline), redacted)
+      assert.equal(launches.length, 3)
+      exit = 1
+      await assert.rejects(requestWindowArtifact(tool, snapshot, deadline), redacted)
+    })
+    assert.ok(held)
+    const original = held
+    await assert.rejects(
+      requestWindowArtifact(original, snapshot, performance.now() + 45_000),
+      redacted,
+    )
+    assert.equal(launches.length, 4)
+    for (const [index, { input, timeout, maxBuffer }] of launches.entries()) {
+      const operation = [
+        undefined,
+        { action: 'authority', job: '' },
+        { action: 'snapshot', job: '42' },
+      ]
+      assert.equal(input, JSON.stringify({ ...active, ...operation[Math.min(index, 2)] }) + '\n')
+      if (index < 2) assert.equal(timeout, [40000, 300000][index])
+      else assert.ok(timeout > 0 && timeout <= 45_000)
+      assert.equal(maxBuffer, [4096, 1048576, 65536, 65536][index])
+    }
+  } finally {
+    close()
   }
 })

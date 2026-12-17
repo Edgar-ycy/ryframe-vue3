@@ -186,6 +186,7 @@ export function createBrowserControl() {
 export const readBrowserControl = () => ({ attempt: path.basename(current.directory).slice(8) })
 export const loadRealBrowserEnvironment = () => ({
   restore: current.restore,
+  runtimeDir: current.directory,
   serverMode: 'preview',
 })
 export const loadRealBrowserInput = () => assert.fail('不使用生成页面验收')
@@ -217,7 +218,15 @@ export async function withRestoreWindow<T>(
   _attempt: string,
   _token: string,
   run: (session: object) => Promise<T>,
+  _secret: string,
+  restore: unknown,
 ) {
+  assert.deepEqual(restore, {
+    backend: current.restore.coordinatorDir,
+    runtime: current.restore.runtimeReceipt,
+    target: current.restore.targetPlan,
+    directory: current.directory,
+  })
   try {
     return await run({})
   } finally {

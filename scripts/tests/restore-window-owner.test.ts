@@ -245,11 +245,13 @@ test('目标失败仅公开明确登记的阶段，拒绝带附加内容的近�
     ['target_deleted', /对象删除核验未确认/u],
     ['target_snapshot_PRIVATE' + secret, /管道中断或输出无效/u],
   ] as const) {
+    const before = f.counts().runs
     const reply = line({ kind: 'source-window-failed', stage })
     await assert.rejects(
       f.invoke(stage === 'target_binding' ? { first: reply, code: 2 } : { last: reply, code: 2 }),
       redacted(detail),
     )
+    if (stage === 'target_binding') assert.equal(f.counts().runs, before)
   }
 })
 

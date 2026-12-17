@@ -48,14 +48,14 @@ export function reporterConfig(baseURL: string): Parameters<RestoreReporter['pre
 
 export function fixture(
   t: TestContext,
-  verify: (digest: string) => string,
+  verify: (digest: string, input: Parameters<RestoreReporter['verify']>[0]) => string,
   expectedDigest?: string,
   checkout: RestoreReporter['checkout'] = (root) => root,
   authorityFactory?: (
     authority: RestoreDatasetAuthorityRecord,
     lineage: LineageFixture,
   ) => FixtureDatasetAuthority,
-  beforeSetup?: (output: string) => void,
+  beforeSetup?: (output: string, privateDirectory: string) => void,
 ) {
   const local = path.resolve('.local-tests/node-unit')
   mkdirSync(local, { recursive: true })
@@ -161,7 +161,7 @@ export function fixture(
       assert.equal(Object.hasOwn(input, 'python'), false)
       assert.equal(input.tool, boundTools.at(-1))
       assert.equal(input.backend, directory)
-      return verify(digest)
+      return verify(digest, input)
     },
     datasetAuthority: (input, options) => {
       assert.equal(input.tool, boundTools.at(-1))
@@ -187,7 +187,7 @@ export function fixture(
       datasetAuthority: authority,
     },
   })
-  beforeSetup?.(output)
+  beforeSetup?.(output, privateDirectory)
   const config: Parameters<typeof setup>[0] = {
     ...reporterConfig(value.runtime.endpoints.frontend),
     reporter: [

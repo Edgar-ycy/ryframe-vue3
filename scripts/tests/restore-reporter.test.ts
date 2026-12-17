@@ -4,6 +4,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { sha256 } from '../build-source-inventory.ts'
 import setup from '../restore-global-setup.ts'
+import { verifyRuntime } from '../restore-verification.ts'
 import { captureRestoreProof } from '../restore-staged-proof.ts'
 import type { RestoreFileDescriptor } from '../restore-dataset-record.ts'
 import { fixture, reporterConfig } from './helpers/restore-reporter-fixture.ts'
@@ -162,6 +163,51 @@ test('reporter 结束时权威变化会拒绝证明', (t) => {
   t.mock.method(console, 'error', () => {})
   assert.deepEqual(item.reporter.onEnd({ status: 'passed' }), { status: 'failed' })
   assert.equal(existsSync(item.output), false)
+})
+
+test('准备或终检的运行核验超时均不重试、不暂存也不发布证明', (t) => {
+  const messages: unknown[][] = []
+  t.mock.method(console, 'error', (...args: unknown[]) => messages.push(args))
+  for (const failAt of [1, 2]) {
+    let calls = 0
+    let output = ''
+    let directory = ''
+    const timeouts: (number | undefined)[] = []
+    const prepare = () =>
+      fixture(
+        t,
+        (digest, input) => {
+          if (++calls !== failAt) return digest
+          return verifyRuntime(input, (_program, _args, options) => {
+            timeouts.push(options.timeout)
+            throw Object.assign(new Error('PRIVATE'), { code: 'ETIMEDOUT' })
+          })
+        },
+        undefined,
+        undefined,
+        undefined,
+        (file, staging) => {
+          output = file
+          directory = staging
+        },
+      )
+    if (failAt === 1) {
+      assert.throws(prepare, { message: '后端恢复运行核验失败（超时）' })
+      assert.deepEqual(messages, [])
+    } else {
+      const { reporter } = prepare()
+      assert.deepEqual(reporter.onEnd({ status: 'passed' }), { status: 'failed' })
+      assert.deepEqual(reporter.onEnd({ status: 'passed' }), { status: 'failed' })
+      assert.deepEqual(messages, [['后端恢复运行核验失败（超时）']])
+    }
+    assert.equal(calls, failAt)
+    assert.deepEqual(timeouts, [60_000])
+    for (const name of ['proof', 'runtime', 'tests']) {
+      assert.equal(existsSync(path.join(directory, 'pending-' + name + '.json')), false)
+      const suffix = name === 'proof' ? '' : '-' + name
+      assert.equal(existsSync(output.replace('.json', suffix + '.json')), false)
+    }
+  }
 })
 
 test('测试结束时进程或源码核验失败不会写成功证明', (t) => {

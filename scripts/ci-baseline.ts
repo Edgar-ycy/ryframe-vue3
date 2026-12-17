@@ -82,12 +82,14 @@ function matchRepo(repo: unknown) {
   )
 }
 
-function runIdentity(run: RecordValue, pullBranch?: string) {
+function runIdentity(run: RecordValue, ref?: { pull: string } | { tag: string }) {
+  const pullBranch = ref && 'pull' in ref ? ref.pull : undefined
+  const branch = ref && 'tag' in ref ? ref.tag : (pullBranch ?? 'main')
   matchRepo(run.repository)
   matchRepo(run.head_repository)
   requireProof(
     run.event === (pullBranch ? 'pull_request' : 'push') &&
-      run.head_branch === (pullBranch ?? 'main') &&
+      run.head_branch === branch &&
       run.path === workflow &&
       run.name === 'CI' &&
       typeof run.head_sha === 'string' &&
@@ -154,6 +156,7 @@ function collectJobs(
   closed: number,
   found: Map<Job, Evidence>,
   pinned: Map<Job, Execution>,
+  tag?: string,
 ) {
   requireProof(
     Array.isArray(response.jobs) &&
@@ -169,7 +172,7 @@ function collectJobs(
       job.run_id === run.id &&
         job.run_attempt === run.attempt &&
         job.workflow_name === 'CI' &&
-        job.head_branch === 'main' &&
+        job.head_branch === (tag ?? 'main') &&
         job.head_sha === run.sha &&
         job.status === 'completed' &&
         (job.conclusion === 'success' || job.conclusion === 'skipped') &&
@@ -186,6 +189,7 @@ function collectJobs(
     ids.add(id)
     byName.set(job.name, job)
   }
+  if (tag) requireProof(record(byName.get('Documentation (Node 24)')).conclusion === 'skipped')
   verifySteps(record(byName.get('Plan')), ['Resolve CI scope'])
   verifySteps(record(byName.get('Required')), ['Validate required jobs'])
   const current = new Map<Job, Execution>()
@@ -212,6 +216,18 @@ function collectJobs(
         key === 'build'
           ? ['Build pinned source', 'Check build identity', 'Check pinned budget']
           : ['Build pinned Windows source', 'Check Windows identity']
+      if (tag) {
+        // 标签的完整计划只运行普通构建，独立的发布步骤再构建精确来源。
+        const actual = job.steps.map(record)
+        for (const title of identity) {
+          const steps = actual.filter((step) => step.name === title)
+          requireProof(
+            steps.length === 1 &&
+              steps[0].status === 'completed' &&
+              steps[0].conclusion === 'skipped',
+          )
+        }
+      }
       const inactive = matches[0].status === 'completed' && matches[0].conclusion === 'skipped'
       const alsoPinned = job.steps
         .map(record)
@@ -246,6 +262,17 @@ function collectJobs(
   for (const [key, proof] of current) {
     if (!found.has(key)) found.set(key, { ...proof, fullPinned: pinned.get(key) })
   }
+}
+
+// 标签必须在同一成功尝试内取得全部实际作业，禁止从 main 或历史运行补齐。
+export function verifyReleaseJobs(runData: unknown, tag: string, sha: string, response: unknown) {
+  const value = record(runData)
+  requireProof(/^v\d+\.\d+\.\d+$/u.test(tag))
+  const run = runIdentity(value, { tag })
+  requireProof(run.sha === sha && value.status === 'completed' && value.conclusion === 'success')
+  const found = new Map<Job, Evidence>()
+  collectJobs(record(response), run, timestamp(value.updated_at), found, new Map(), tag)
+  requireProof(found.size === jobs.length)
 }
 
 // 事件内的仓库和提交声明只用于定位，必须再对照本地真实双亲和公开的运行记录。
@@ -302,7 +329,7 @@ type Pull = ReturnType<typeof pullIdentity>
 export async function pullBaseEvidence(pull: Pull) {
   const env = process.env
   const raw = await api('runs/' + positive(Number(env.GITHUB_RUN_ID)))
-  const current = runIdentity(raw, pull.branch)
+  const current = runIdentity(raw, { pull: pull.branch })
   requireProof(
     current.sha === pull.head &&
       raw.status === 'in_progress' &&

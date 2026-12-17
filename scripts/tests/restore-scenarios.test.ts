@@ -340,6 +340,7 @@ export { base as test, selection as realTestSelection }
 export const defineConfig = (config: unknown) => config
 export const mkdirSync = () => undefined
 export const bindWorkerTool = () => ({})
+export const restoreLocations = () => events.push('private')
 export const loadRealBrowserEnvironment = () => ({
   restore: restoring ? {} : undefined,
   fixture: 'core',
@@ -375,6 +376,7 @@ test('恢复模式关闭 CI 重试，重试或重复执行必须在业务副作�
     './scripts/real-browser-environment.ts',
     './scripts/restore-scenarios.ts',
     './scripts/worker-tool.ts',
+    './scripts/restore-private-run.ts',
     '../../scripts/real-browser-environment.ts',
     './network',
     './client-address',
@@ -400,6 +402,7 @@ test('恢复模式关闭 CI 重试，重试或重复执行必须在业务副作�
   assert.equal(normal.globalSetup, undefined)
   restoring = true
   const restored = (await import(config + '?restore')).default
+  assert.deepEqual(events, ['private'])
   assert.equal(restored.retries, 0)
   assert.equal(restored.globalSetup, './scripts/restore-global-setup.ts')
   const { test: fixtures } = (await import(fixture)) as {

@@ -154,6 +154,8 @@ corepack pnpm check --stage browser --real --fixture business --server preview -
 
 真实浏览器验收将 HTML 报告与附件分别保存在 `.local-tests/playwright-real/report/<fixture>/<serverMode>/<产物代次>/` 和 `.local-tests/playwright-real/results/<fixture>/<serverMode>/<产物代次>/`。显式配置的 `runId` 用作产物代次，core 省略时使用本次运行控制器的 UUID。正式入口在启动 Playwright 前检查两个目录，已有目录或链接时停止并保留原产物。
 
+恢复验收会自动创建并核对当前用户专用的证据目录。Windows 使用绑定的后端工具核对目录所有者和访问控制，Unix 要求目录归当前用户所有且权限为 `0700`。目录已存在但权限不符时，工具会保留原件并停止，请使用干净的独立检出。恢复报告、截图、视频、trace 和 `.local-tests/playwright-real/private-<UUID>/` 内的原始输出可能含登录信息。仅在受限环境内查看，对外只提供脱敏摘要。
+
 `--generated` 仅用于 `browser --real` 的 core 验收，通过 `playwright.generated.config.ts` 独立选择 `tests/browser-generated/`。使用提供所选生成页面及匹配 API 的隔离环境：订单场景需要包含精确金额和 owner 数据范围的 `order` 模型，目录场景需要包含 JSON、可空 JSON 和布尔字段的系统租户专用 `catalog` 模型；完整套件需要两种模型。core 文件提供当前凭据和实际限流配置，不配置 `restore` 或 `credentialEndpoint`。入口保留原受管控制器、网络约束、预算和身份清理；提供所选生成页面与租户边界的定向证据，不签发原 business 四场景的整套迁移或恢复证明，也不执行这些原场景。`--plan` 只检查参数并展示任务图，配置限制在实际执行前校验。
 
 `generated-tenant-migration.spec.ts` 需要多租户和已完成 up/verify 的 `shared-control`、`shared`、`dedicated-a`、`dedicated-b` 目标。它以原 owner 页面和会话核对三条完整订单的非空迁移，共享场景另验证跨租户拒绝及普通租户不能访问全局 Catalog。场景禁用自动重试，创建响应先留存再断言；新租户、套餐与迁移登记意图及实际标识，订单保留完整响应和行像。资源标记 `retained_for_fixture_teardown`，保留待主控核对，当前尚未绑定自动清理消费者；来源遵守自然 168 小时保留期及正式 finalize 的备份与归属条件，不自动重放未知写入、改时间或按前缀删除。

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { realBrowserArtifactDirectories } from './scripts/real-browser-artifacts.ts'
 import { loadRealBrowserEnvironment } from './scripts/real-browser-environment.ts'
 import { verifyBuildReceipt } from './scripts/restore-build.ts'
+import { restoreLocations } from './scripts/restore-private-run.ts'
 import { realTestSelection } from './scripts/restore-scenarios.ts'
 import { bindWorkerTool } from './scripts/worker-tool.ts'
 
@@ -15,12 +16,9 @@ const baseURL = externalBaseUrl || `http://127.0.0.1:${port}`
 if (serverMode === 'preview' && !externalBaseUrl) {
   verifyBuildReceipt(fileURLToPath(new URL('.', import.meta.url)))
 }
-const restore = realTestSelection(
-  environment.restore,
-  fixture,
-  baseURL,
-  environment.restore ? bindWorkerTool(environment.workerTool) : undefined,
-)
+const verifier = environment.restore ? bindWorkerTool(environment.workerTool) : undefined
+if (verifier) restoreLocations(root, serverMode, verifier, false)
+const restore = realTestSelection(environment.restore, fixture, baseURL, verifier)
 const channel = environment.channel
 const { reportDirectory, resultsDirectory } = realBrowserArtifactDirectories(root, environment)
 const reporters: ReporterDescription[] = [

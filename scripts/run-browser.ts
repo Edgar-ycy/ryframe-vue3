@@ -2,6 +2,8 @@ import { toolProcessEnvironment } from './tool-inputs.ts'
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { bindWorkerTool } from './worker-tool.ts'
+import { restoreLocations, runPrivateBrowser } from './restore-private-run.ts'
 import { createBrowserControl } from './browser-control.ts'
 import { requireUnusedRealBrowserArtifacts } from './real-browser-artifacts.ts'
 import {
@@ -87,7 +89,8 @@ export async function runBrowser(
   }
   const close = createBrowserControl(root, options)
   try {
-    if (options.real) requireUnusedRealBrowserArtifacts(root, loadRealBrowserEnvironment(root))
+    const real = options.real ? loadRealBrowserEnvironment(root) : undefined
+    if (real) requireUnusedRealBrowserArtifacts(root, real)
     const windows = process.platform === 'win32'
     const corepack = path.join(
       path.dirname(process.execPath),
@@ -110,18 +113,30 @@ export async function runBrowser(
           ]
         : []),
     ]
-    await new Promise<void>((resolve, reject) => {
-      const child = execute(
-        windows ? process.execPath : 'corepack',
-        windows ? [corepack, ...args] : args,
-        { cwd: root, env: toolProcessEnvironment(), stdio: 'inherit', windowsHide: true },
-      )
-      child.once('error', reject)
-      child.once('exit', (code, signal) => {
-        if (signal || code !== 0) reject(new Error(`浏览器验收失败：${signal ?? code}`))
-        else resolve()
+    const launch = (io: SpawnOptions) =>
+      new Promise<void>((resolve, reject) => {
+        const child = execute(
+          windows ? process.execPath : 'corepack',
+          windows ? [corepack, ...args] : args,
+          { cwd: root, ...io, windowsHide: true },
+        )
+        child.once('error', reject)
+        child.once('exit', (code, signal) => {
+          if (signal || code !== 0) reject(new Error(`浏览器验收失败：${signal ?? code}`))
+          else resolve()
+        })
       })
-    })
+    if (real?.restore) {
+      const locations = restoreLocations(
+        root,
+        real.serverMode,
+        bindWorkerTool(real.workerTool),
+        true,
+      )
+      await runPrivateBrowser(locations, launch)
+    } else {
+      await launch({ env: toolProcessEnvironment(), stdio: 'inherit' })
+    }
   } finally {
     close()
   }

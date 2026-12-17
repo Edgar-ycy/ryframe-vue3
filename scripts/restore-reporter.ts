@@ -246,12 +246,22 @@ export default class RestoreReporter implements Pick<Reporter, 'onTestEnd'> {
   }
 
   onTestEnd(
-    test: Pick<TestCase, 'titlePath' | 'annotations'>,
+    test: Pick<TestCase, 'titlePath' | 'annotations' | 'location'>,
     result: Pick<TestResult, 'status' | 'retry'>,
   ) {
     if (!this.prepared) return
+    // Playwright 的前两项是根套件与项目，默认配置下两者均为空。保留业务标题原文。
+    const [suite, project, ...title] = test.titlePath()
+    const root = path.join(this.runnerRoot, 'tests', 'browser-real')
+    const file = test.location.file
+    const matches =
+      suite === '' &&
+      project === '' &&
+      path.isAbsolute(file) &&
+      path.relative(root, file) === title[0]
+    // 回调异常可能被 Playwright 捕获。将不匹配记为无效结果，在终检时一并拒绝。
     this.runs.push({
-      title: test.titlePath(),
+      title: matches ? title : [],
       status: result.status,
       retry: result.retry,
       scenarios: test.annotations

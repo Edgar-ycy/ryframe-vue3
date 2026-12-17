@@ -5,12 +5,10 @@ import path from 'node:path'
 import type { TestContext } from 'node:test'
 import { sha256 } from '../../build-source-inventory.ts'
 import type { RestoreDatasetAuthorityRecord } from '../../restore-dataset-record.ts'
-import * as restoreProof from '../../restore-proof.ts'
+import { restoreRuns } from '../restore-proof-fixture.ts'
 import RestoreReporter from '../../restore-reporter.ts'
 import setup from '../../restore-global-setup.ts'
 import { restoreLineageFixture } from '../restore-lineage-fixture.ts'
-
-export const { requiredScenarios } = restoreProof
 
 type RuntimeFixture = {
   paths: Record<'backendProductRoot' | 'backendExecutionRoot' | 'frontendRoot' | 'bindings', string>
@@ -200,16 +198,16 @@ export function fixture(
     ],
   }
   setup(config)
-  reporter.onTestEnd(
-    {
-      titlePath: () => ['fixture'],
-      annotations: requiredScenarios.map((description) => ({
-        type: 'restore-scenario',
-        description,
-      })),
-    },
-    { status: 'passed', retry: 0 },
-  )
+  for (const { title, scenarios } of restoreRuns()) {
+    reporter.onTestEnd(
+      {
+        titlePath: () => ['', '', ...title],
+        location: { file: path.resolve('tests/browser-real', title[0]), line: 1, column: 1 },
+        annotations: scenarios.map((description) => ({ type: 'restore-scenario', description })),
+      },
+      { status: 'passed', retry: 0 },
+    )
+  }
   return {
     reporter,
     config,

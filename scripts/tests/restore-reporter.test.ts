@@ -6,7 +6,8 @@ import { sha256 } from '../build-source-inventory.ts'
 import setup from '../restore-global-setup.ts'
 import { captureRestoreProof } from '../restore-staged-proof.ts'
 import type { RestoreFileDescriptor } from '../restore-dataset-record.ts'
-import { fixture, reporterConfig, requiredScenarios } from './helpers/restore-reporter-fixture.ts'
+import { fixture, reporterConfig } from './helpers/restore-reporter-fixture.ts'
+import { restoreRuns } from './restore-proof-fixture.ts'
 
 type RestoreReporterFixture = ReturnType<typeof fixture>
 
@@ -53,9 +54,7 @@ test('全部测试完成后重新核验来源，并保存与证明摘要对应�
     sha256(readFileSync(item.output.replace('.json', '-tests.json'))),
   )
   assert.equal(sha256(readFileSync(item.output.replace('.json', '-runtime.json'))), item.digest)
-  assert.deepEqual(tests.runs, [
-    { title: ['fixture'], status: 'passed', retry: 0, scenarios: requiredScenarios },
-  ])
+  assert.deepEqual(tests.runs, restoreRuns())
   assert.equal(tests.kind, 'restore-browser-tests')
   assert.equal(tests.sources.runner.sha, proof.runner_sha)
   assert.equal(tests.sources.verifier.sha, proof.verifier_sha)
@@ -73,6 +72,42 @@ test('全部测试完成后重新核验来源，并保存与证明摘要对应�
   assert.equal(proof.dataset_lineage_sha256, item.lineage.datasetLineage.sha256)
   assert.equal(tests.runtime.path, item.output.replace('.json', '-runtime.json'))
   assert.equal(path.dirname(tests.runtime.path), path.dirname(item.output))
+})
+
+test('目录、项目、标题路径错配或空业务标题在完整终检后拒绝暂存', (t) => {
+  t.mock.method(console, 'error', () => {})
+  const spec = 'full-stack.spec.ts'
+  for (const [file, title] of [
+    ['other/full-stack.spec.ts', ['', '', spec, '登录']],
+    ['session.spec.ts', ['', '', spec, '登录']],
+    [spec, ['', 'chromium', spec, '登录']],
+    [spec, ['', '', 'tests/browser-real/' + spec, '登录']],
+    [spec, ['', '', 'browser-real/' + spec, '登录']],
+    [spec, ['', '', spec, '', '登录']],
+    [spec, ['', spec, spec, '登录']],
+    [spec, [spec, '', spec, '登录']],
+    [spec, ['', '', spec, '']],
+    [spec, ['', '', spec, '   ']],
+  ] satisfies [string, string[]][]) {
+    let calls = 0
+    const item = fixture(t, (digest) => {
+      calls++
+      return digest
+    })
+    item.reporter.runs.shift()
+    item.reporter.onTestEnd(
+      {
+        titlePath: () => title,
+        location: { file: path.resolve('tests/browser-real', file), line: 1, column: 1 },
+        annotations: [{ type: 'restore-scenario', description: 'login' }],
+      },
+      { status: 'passed', retry: 0 },
+    )
+    assert.deepEqual(item.reporter.onEnd({ status: 'passed' }), { status: 'failed' })
+    assert.equal(calls, 2)
+    assert.equal(existsSync(path.join(item.privateDirectory, 'pending-proof.json')), false)
+    assert.equal(existsSync(item.output), false)
+  }
 })
 
 test('失败的浏览器结果既不暂存也不发布，不能用第二次结束回调改判', (t) => {

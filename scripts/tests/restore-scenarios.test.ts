@@ -14,7 +14,7 @@ import path from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { sha256 } from '../build-source-inventory.ts'
 import { verifyRestoreDatasetAuthority } from '../restore-dataset.ts'
-import { requiredScenarios } from '../restore-proof.ts'
+import { requiredScenarios, restoreSpecScenarios } from '../restore-proof.ts'
 import {
   realTestSelection,
   restoreSpecs,
@@ -168,11 +168,11 @@ test('恢复专用套件登记全部且仅一次业务证明场景', async () =>
       'utf8',
     )
     assert.ok(source.includes("import { test } from './fixture'"))
-    observed.push(
-      ...[...source.matchAll(/type:\s*'restore-scenario',\s*description:\s*'([^']+)'/gu)].map(
-        (match) => match[1],
-      ),
-    )
+    const markers = [
+      ...source.matchAll(/type:\s*'restore-scenario',\s*description:\s*'([^']+)'/gu),
+    ].map((match) => match[1])
+    assert.deepEqual(markers, restoreSpecScenarios[pattern.slice(3)])
+    observed.push(...markers)
   }
   assert.deepEqual([...observed].sort(), [...requiredScenarios].sort())
 })

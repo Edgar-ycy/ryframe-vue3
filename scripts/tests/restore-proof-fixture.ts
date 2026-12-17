@@ -1,7 +1,16 @@
 import path from 'node:path'
 import { sha256 } from '../build-source-inventory.ts'
-import { buildRestoreEvidence, requiredScenarios } from '../restore-proof.ts'
+import { buildRestoreEvidence, restoreSpecScenarios } from '../restore-proof.ts'
 import { restoreRuntimeFixture } from './build-receipt-fixture.ts'
+
+export function restoreRuns() {
+  return Object.entries(restoreSpecScenarios).map(([file, scenarios]) => ({
+    title: [file, ' 正式恢复 '],
+    status: 'passed',
+    retry: 0,
+    scenarios: [...scenarios],
+  }))
+}
 
 export function fixture(options: Parameters<typeof restoreRuntimeFixture>[0] = {}) {
   const value = restoreRuntimeFixture({
@@ -36,7 +45,7 @@ export function fixture(options: Parameters<typeof restoreRuntimeFixture>[0] = {
     verifierSha: 'e'.repeat(40),
     started: 2000,
     completed: 3000,
-    runs: [{ title: ['正式恢复'], status: 'passed', retry: 0, scenarios: requiredScenarios }],
+    runs: restoreRuns(),
     status: 'passed',
   }
 }

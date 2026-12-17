@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { sha256 } from '../build-source-inventory.ts'
-import { requiredScenarios } from '../restore-proof.ts'
+import { buildRestoreEvidence, requiredScenarios } from '../restore-proof.ts'
 import { buildRestoreProof, fixture, type ProofFixture } from './restore-proof-fixture.ts'
 
 type ChangeFixture = (value: ProofFixture) => void
@@ -114,8 +114,7 @@ test('失败、跳过、重跑和缺失场景不能生成成功恢复证明', ()
     ['未知', 'unknown'],
   ]) {
     const value = fixture()
-    value.runs[0].title = [title]
-    value.runs[0].scenarios = [...requiredScenarios.slice(0, -1), scenario]
+    value.runs.at(-1)!.scenarios = [scenario]
     assert.throws(
       () => buildRestoreProof(value),
       { message: '恢复业务验收场景缺失、重复或未知：restored-data' },
@@ -125,6 +124,38 @@ test('失败、跳过、重跑和缺失场景不能生成成功恢复证明', ()
   const value = fixture()
   value.status = 'timedout'
   assert.throws(() => buildRestoreProof(value))
+})
+
+test('九项标记齐全仍须逐份核验实际七个文件，保留运行与标记原序', () => {
+  for (const alter of [
+    (runs) => runs.splice(0, runs.length, { ...runs[0], scenarios: [...requiredScenarios] }),
+    (runs) => {
+      runs[0].scenarios.push(...runs.pop()!.scenarios)
+    },
+    (runs) => {
+      runs[0].title[0] = 'replacement.spec.ts'
+    },
+    (runs) => {
+      runs[0].title[0] = runs[1].title[0]
+    },
+    (runs) => {
+      runs[0].title.pop()
+    },
+    (runs) => {
+      const login = runs[0].scenarios
+      runs[0].scenarios = runs[1].scenarios
+      runs[1].scenarios = login
+    },
+    (runs) => runs.push({ ...runs[0], scenarios: [] }),
+  ] satisfies ((runs: ProofFixture['runs']) => void)[]) {
+    const value = fixture()
+    alter(value.runs)
+    assert.throws(() => buildRestoreProof(value), /测试文件|场景与测试文件/u)
+  }
+  const valid = fixture()
+  valid.runs[2].scenarios.reverse()
+  valid.runs.reverse()
+  assert.deepEqual(buildRestoreEvidence(valid).testsReceipt.runs, valid.runs)
 })
 
 test('测试 sidecar 的每个 run 必须使用后端接受的严格字段', () => {

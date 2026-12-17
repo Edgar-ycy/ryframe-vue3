@@ -55,6 +55,17 @@ type ProofRuntimeSource = Pick<
   | 'frontend_sha'
 >
 
+// 选择测试与签发证明共用逐文件登记，最终证明的九项顺序单独保持原契约。
+export const restoreSpecScenarios: Readonly<Record<string, readonly string[]>> = {
+  'full-stack.spec.ts': ['login'],
+  'product-tenant.spec.ts': ['tenant'],
+  'post-export.spec.ts': ['post', 'export'],
+  'session.spec.ts': ['session'],
+  'notice.spec.ts': ['notice', 'message'],
+  'schedule.spec.ts': ['schedule'],
+  'restore-existing.spec.ts': ['restored-data'],
+}
+
 export const requiredScenarios = [
   'login',
   'session',
@@ -105,6 +116,16 @@ function verifiedRuns(runs: readonly RestoreProofRun[], status: string) {
         .filter((name) => !names.has(name))
         .join(', ')}`,
     )
+  const remaining = new Set(Object.keys(restoreSpecScenarios))
+  for (const { title, scenarios } of normalized) {
+    const file = title[0]
+    if (title.length < 2 || !remaining.delete(file))
+      throw new Error('恢复业务验收测试文件未知、重复或缺少业务标题')
+    const expected = restoreSpecScenarios[file]
+    if (scenarios.length !== expected.length || !expected.every((name) => scenarios.includes(name)))
+      throw new Error('恢复业务验收场景与测试文件不符')
+  }
+  if (remaining.size) throw new Error('恢复业务验收缺少必需测试文件')
   return normalized
 }
 

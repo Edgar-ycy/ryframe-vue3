@@ -2,6 +2,7 @@ import path from 'node:path'
 import { sha256 } from './build-source-inventory.ts'
 import type { RestoreDatasetAuthorityRecord } from './restore-dataset-record.ts'
 import { verifyRestoreDatasetAuthority } from './restore-dataset.ts'
+import { restoreSpecScenarios } from './restore-proof.ts'
 import { restoreProofBindings } from './restore-proof-bindings.ts'
 import { inspectRestoreRuntimeReceipt, restoreRuntimeBinding } from './restore-runtime-receipt.ts'
 import {
@@ -60,15 +61,7 @@ type VerifyDatasetAuthority = (input: Parameters<typeof verifyRestoreDatasetAuth
 
 type EvidenceFile = ReturnType<typeof evidenceFile>
 
-export const restoreSpecs = [
-  'full-stack',
-  'product-tenant',
-  'post-export',
-  'session',
-  'notice',
-  'schedule',
-  'restore-existing',
-].map((name) => `**/${name}.spec.ts`)
+export const restoreSpecs = Object.keys(restoreSpecScenarios).map((file) => '**/' + file)
 
 function verifyRestoreSpecs(root: string): void {
   const checkout = evidenceDirectory(root, '前端源码目录')

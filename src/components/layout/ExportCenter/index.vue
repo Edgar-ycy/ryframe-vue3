@@ -26,7 +26,6 @@
     :cancelling-job-id="cancellingJobId"
     :deleting-job-ids="deletingJobIds"
     :downloading-job-id="downloadingJobId"
-    @drawer-open="handleDrawerOpen"
     @refresh="refreshJobs"
     @cancel="cancel"
     @delete="remove"
@@ -66,6 +65,7 @@ const liveMessage = ref('')
 const notifiedTransitions = new Set<string>()
 const localNotices = new Set<{ close: () => void }>()
 let notificationGeneration = 0
+let drawerReady = false
 
 const {
   jobs,
@@ -185,7 +185,10 @@ function notifyTerminalTransition(previous: ExportJob, current: ExportJob): void
       },
     })
     localNotices.add(notice)
-    if (visible.value || router.currentRoute.value.path === '/profile/exports') {
+    if (
+      (visible.value && drawerReady && recentJobs().some((job) => job.id === current.id)) ||
+      router.currentRoute.value.path === '/profile/exports'
+    ) {
       void markVisibleNotificationsRead([current]).catch(() => undefined)
     }
     return
@@ -203,15 +206,32 @@ function openDrawer(): void {
   visible.value = true
 }
 
-async function handleDrawerOpen(): Promise<void> {
-  const operation = beginServerStatePageOperation()
-  if (!(await refreshForOperation(operation))) return
-  try {
-    await markVisibleNotificationsRead(recentJobs())
-  } catch {
-    // 已读确认失败时保留徽标，下次打开或刷新继续确认。
-  }
-}
+// 按需挂载时抽屉初值已是打开状态，不能依赖内部组件的 open 事件。
+watch(
+  visible,
+  async (open, _, onCleanup) => {
+    if (!open) return
+    let current = true
+    onCleanup(() => {
+      current = false
+      drawerReady = false
+    })
+    try {
+      const operation = beginServerStatePageOperation()
+      const ownsDrawer = () => current && visible.value
+      await nextTick()
+      if (!operation.isCurrent(ownsDrawer)) return
+      await refresh()
+      await nextTick()
+      if (!operation.isCurrent(ownsDrawer)) return
+      drawerReady = true
+      await markVisibleNotificationsRead(recentJobs())
+    } catch {
+      // 列表刷新失败时保留内联错误；已读确认失败时保留徽标，等下次打开再确认。
+    }
+  },
+  { flush: 'post' },
+)
 
 async function refreshJobs(): Promise<void> {
   const operation = beginServerStatePageOperation()

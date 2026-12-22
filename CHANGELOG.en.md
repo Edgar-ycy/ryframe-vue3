@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Fix unread notifications that stayed visible when the export center first opened. After a successful refresh, the drawer marks only displayed jobs as read. Late responses after closing the drawer or switching tenants no longer trigger a confirmation.
+
 ## [v1.0.0]
 
 - Align the frontend version and OpenAPI contract with RyFrame 1.0.0.

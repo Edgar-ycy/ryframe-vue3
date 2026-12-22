@@ -5,7 +5,6 @@
     :title="t('exportCenter.title')"
     size="min(520px, 100vw)"
     append-to-body
-    @open="emit('drawer-open')"
   >
     <div class="export-center__toolbar">
       <p>{{ t('exportCenter.recentHint') }}</p>
@@ -174,7 +173,6 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'drawer-open': []
   refresh: []
   cancel: [job: ExportJob]
   delete: [job: ExportJob]

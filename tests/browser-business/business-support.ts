@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { expect, type Page } from '@playwright/test'
 import { isolatedOrigin } from '../browser-real/network'
 import { act, isolatedName } from '../browser-real/support'
@@ -45,34 +46,61 @@ export async function createOrders(page: Page): Promise<string[]> {
   return names
 }
 
-async function orderRows(page: Page) {
+async function orderRows(page: Page, names: string[], owner?: { origin: string; tenant: string }) {
   const { origin, headers } = await requestContext(page)
+  const tenant = headers['x-tenant-id']
+  if (owner && (owner.origin !== origin || owner.tenant !== tenant))
+    throw new Error('业务订单来源或租户已变化')
   const response = await page.request.get(`${origin}${resourcePath}`, { headers, maxRedirects: 0 })
-  expect(response.status()).toBe(200)
-  const data = record(record(await response.json()).data)
-  expect(data.total).toBe(3)
-  if (!Array.isArray(data.items)) throw new Error('业务分页响应缺少完整 items')
-  const rows = data.items.map(record)
-  await response.dispose()
-  return { origin, headers, rows }
-}
-
-export async function verifyOrders(page: Page, names: string[]): Promise<void> {
-  const { rows } = await orderRows(page)
-  expect(rows.map((row) => row.code).sort()).toEqual([...names].sort())
-  for (const row of rows) {
-    expect(row.id).toMatch(/^[1-9][0-9]*$/u)
-    expect(row.created_at).toBeTruthy()
-    expect(row.updated_at).toBeTruthy()
+  try {
+    expect(response.status()).toBe(200)
+    const body = record(await response.json())
+    if (body.code !== 200) throw new Error('读取业务订单失败')
+    const data = record(body.data)
+    const remaining = new Set(names)
+    if (
+      names.length !== 3 ||
+      remaining.size !== names.length ||
+      data.total !== names.length ||
+      !Array.isArray(data.items) ||
+      data.items.length !== names.length
+    )
+      throw new Error('业务订单清单不完整或存在额外成员')
+    const rows = new Map<string, Record<string, unknown>>()
+    for (const item of data.items) {
+      const row = record(item)
+      if (
+        row.tenant_id !== tenant ||
+        typeof row.code !== 'string' ||
+        !remaining.delete(row.code) ||
+        typeof row.id !== 'string' ||
+        !/^[1-9][0-9]*$/u.test(row.id) ||
+        rows.has(row.id) ||
+        typeof row.created_at !== 'string' ||
+        !row.created_at.trim() ||
+        typeof row.updated_at !== 'string' ||
+        !row.updated_at.trim()
+      )
+        throw new Error('业务订单归属、编码、主键或时间字段无效')
+      rows.set(row.id, row)
+    }
+    return { origin, tenant, headers, rows }
+  } finally {
+    await response.dispose()
   }
 }
 
+export async function verifyOrders(page: Page, names: string[]): Promise<void> {
+  await orderRows(page, names)
+}
+
 export async function verifyAndDeleteOrders(page: Page, names: string[]): Promise<void> {
-  await verifyOrders(page, names)
-  const { origin, headers, rows } = await orderRows(page)
-  for (const row of rows) {
-    if (typeof row.id !== 'string') throw new Error('业务主键必须按字符串传输')
-    const response = await page.request.delete(`${origin}${resourcePath}/${row.id}`, {
+  const first = await orderRows(page, names)
+  const { origin, headers, rows } = await orderRows(page, names, first)
+  // 按主键核对完整行，允许列表换序。整批一致后才使用首次确认的主键清理。
+  if (!isDeepStrictEqual(first.rows, rows)) throw new Error('业务订单行已变化，拒绝清理')
+  for (const id of first.rows.keys()) {
+    const response = await page.request.delete(`${origin}${resourcePath}/${id}`, {
       headers,
       maxRedirects: 0,
     })

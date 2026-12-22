@@ -166,6 +166,10 @@ Windows 恢复验收需要支持 `__frontend-origin hold-sources` 的同一份�
 
 运行参数使用 `real_browser` 的 `fixture`、`serverMode`、`port`（默认 4174）、`runId`、`baseURL`、`gateEndpoint`、`previewResponseAudit` 和 `captchaCode`。业务套件和生成订单非空迁移验收都必须显式提供全新的 `runId`。正式业务 preview 还必须提供绝对 `previewResponseAudit` 路径。`baseURL` 只接受带端口的本机 HTTP 原点，外部服务的 IPC 通过绝对 `gateEndpoint` 显式绑定。`channel` 可用 `chrome`、`msedge` 及其 beta/dev/canary 通道；`chromium` 选择 Playwright 内置浏览器，缺省本机用 Chrome、CI 用内置浏览器。
 
+直建候选完成恢复并取得运行收据后，主控可在隔离的验收检出根目录执行 `node scripts/restore-configuration-create.ts --input <registration.json> --tool <xtask> --write`。两项路径都须为本机绝对路径。程序须由主控事先核准且与站点登记一致。登记文件直接放在已受保护的 `.local-tests` 内，Windows 目录仅允许当前所有者完全控制且权限向下继承，其他系统须为当前用户所有且权限为 `0700`。
+
+登记 JSON 使用 `format_version` 1 和 `kind` 值 `restore-browser-configuration`。填写检出与提交 `runnerRoot`、`runnerSha`、`coordinatorDir`、`coordinatorSha`、`verifierDir`、`verifierSha`，受管导出目录 `runtimeDir` 和登录预算路径 `loginBudgetState`。按 `{path, bytes, sha256}` 登记 `toolBinding`、`bindings`、`runtimeReceipt`、`targetPlan` 和激活审计 `activationAudit`（`verification/audit/dataset-redis-expiry.json`）。工具从运行收据取地址，按原始激活记录读取已改密凭据并核对 11 个租户。禁止另传地址或通过参数、环境变量及登记 JSON 传密码。成功时只创建 `.local-tests/frontend-tools.json` 的 `real_browser` 配置。已有配置、控制文件或在用锁时保留现场并拒绝写入。
+
 已取得恢复运行收据后，可在前端验收检出根目录运行 `node scripts/restore-configuration-check.ts`。它只读核对本地的站点、工具、运行和备份收据，以及登录租户与 11 个租户的密码映射。已有浏览器控制文件时会拒绝执行。成功只显示租户数量，失败只显示检查阶段及脱敏原因。该命令不启动浏览器或后端，不签发验收证明。
 
 恢复验收使用 `corepack pnpm check --stage browser --real --fixture core --server preview`。`real_browser.baseURL` 指向运行收据登记的受管生产站点。在 `real_browser.restore` 中完整提供 `bindings`、`runtimeReceipt`、`targetPlan`、`coordinatorDir`、`coordinatorSha`、`verifierDir`、`verifierSha` 和 `runnerSha`。路径必须为规范绝对路径，三项 SHA 必须为完整小写提交。协调后端、核验源码和测试 runner 分别核对各自的干净工作树；`verifierDir` 必须与 `real_browser.workerTool.root` 一致。协调后端保留原运行账本和证据，核验工具可以来自另一工作树。原生程序的路径、字节数和 SHA-256 必须与恢复启动时的登记一致。恢复租户密码放入 `real_browser.restorePasswords`，以租户 ID 为键。

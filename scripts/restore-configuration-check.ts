@@ -59,8 +59,7 @@ function idle(root: string) {
   requireMatch(lstatSync(control, { throwIfNoEntry: false }) === undefined)
 }
 
-function inputs(root: string) {
-  const raw = loadRealBrowserInput(root)
+function inputs(raw: ReturnType<typeof loadRealBrowserInput>) {
   requireMatch(raw.fixture === undefined || raw.fixture === 'core')
   requireMatch(raw.serverMode === undefined || raw.serverMode === 'preview')
   const checked = validateRealBrowserEnvironment({ ...raw, fixture: 'core', serverMode: 'preview' })
@@ -89,7 +88,7 @@ function boundFile(value: unknown, parent: string) {
 
 // 工具文件来自私有配置。预检只读原件，不执行配置指定的程序。
 // 正式入口仍由 bindWorkerTool 核验完整来源集合、编译根及本代原生令牌。
-function verifyDigest(file: string, expected: unknown, program = false) {
+export function verifyDigest(file: string, expected: unknown, program = false) {
   local(file)
   requireMatch(hex(expected, 64))
   checkApplicationPath(file, { label })
@@ -115,6 +114,7 @@ function verifyDigest(file: string, expected: unknown, program = false) {
         before.mtimeNs === after.mtimeNs &&
         before.ctimeNs === after.ctimeNs,
     )
+    return after
   } finally {
     closeSync(handle)
   }
@@ -176,7 +176,7 @@ function runtime(input: ReturnType<typeof inputs>) {
   return { manifest, backup: document(targetPlanBytes).backup_receipt }
 }
 
-function lineage(source: ReturnType<typeof runtime>, directory: string) {
+export function configurationLineage(source: ReturnType<typeof runtime>, directory: string) {
   const read = (descriptor: unknown) => boundFile(descriptor, directory)
   const backup = read(source.backup)
   const result = object(backup.result)
@@ -222,7 +222,42 @@ function lineage(source: ReturnType<typeof runtime>, directory: string) {
     ids.every((id): id is string => typeof id === 'string' && id.trim() === id && id.length > 0),
   )
   requireMatch(new Set(ids).size === 11)
-  return ids
+  return { ids, data, stop, original, direct }
+}
+
+// 预检读取已发布文件，首次生成在内存中核对待发布数据，两者共用相同的绑定约束。
+export function checkRestoreConfiguration(
+  root: string,
+  load: () => ReturnType<typeof loadRealBrowserInput>,
+  report: (stage: keyof typeof stages) => void,
+) {
+  local(root)
+  report('control')
+  idle(root)
+  report('configuration')
+  const input = inputs(load())
+  report('tenants')
+  const passwords = object(input.raw.restorePasswords)
+  requireMatch(Object.keys(passwords).length === 11)
+  report('runtime')
+  const source = runtime(input)
+  report('lineage')
+  const { ids } = configurationLineage(source, input.directory)
+  report('tenants')
+  requireMatch(ids.includes(input.checked.tenantId))
+  requireMatch(ids.every((id) => Object.hasOwn(passwords, id)))
+  report('tool')
+  const registered = verifyTool(input.checked.workerTool)
+  report('final')
+  const tool = input.checked.workerTool
+  requireMatch(isDeepStrictEqual(boundFile(tool.binding, tool.root), registered))
+  report('control')
+  idle(root)
+  report('final')
+  requireMatch(isDeepStrictEqual(input, inputs(load())))
+  report('control')
+  idle(root)
+  return ids.length
 }
 
 function main() {
@@ -230,33 +265,14 @@ function main() {
   try {
     requireMatch(process.argv.length === 2)
     const root = process.cwd()
-    local(root)
-    stage = 'control'
-    idle(root)
-    stage = 'configuration'
-    const input = inputs(root)
-    stage = 'tenants'
-    const passwords = object(input.raw.restorePasswords)
-    requireMatch(Object.keys(passwords).length === 11)
-    stage = 'runtime'
-    const source = runtime(input)
-    stage = 'lineage'
-    const ids = lineage(source, input.directory)
-    stage = 'tenants'
-    requireMatch(ids.includes(input.checked.tenantId))
-    requireMatch(ids.every((id) => Object.hasOwn(passwords, id)))
-    stage = 'tool'
-    const registered = verifyTool(input.checked.workerTool)
-    stage = 'final'
-    const tool = input.checked.workerTool
-    requireMatch(isDeepStrictEqual(boundFile(tool.binding, tool.root), registered))
-    stage = 'control'
-    idle(root)
-    stage = 'final'
-    requireMatch(isDeepStrictEqual(input, inputs(root)))
-    stage = 'control'
-    idle(root)
-    console.log(JSON.stringify({ tenants: ids.length }))
+    const tenants = checkRestoreConfiguration(
+      root,
+      () => loadRealBrowserInput(root),
+      (value) => {
+        stage = value
+      },
+    )
+    console.log(JSON.stringify({ tenants }))
   } catch {
     console.error(stages[stage])
     process.exitCode = 1

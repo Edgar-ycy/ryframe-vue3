@@ -58,14 +58,23 @@ The API prefix still comes exclusively from OpenAPI-generated `apiPrefix.generat
 
 Public `config/tools.json` defaults to the empty object `{}`. To select different public application configuration, set `application_config_dir` in that file to a directory outside the working tree, for example `{"application_config_dir":"D:/deployments/ryframe/frontend-config"}`. Relative paths resolve from the frontend root. Public configuration contains only information that can be delivered to browsers. Framework maintainer acceptance may use the higher-priority `.local-tests/frontend-tools.json` file. Both tool files are optional, and invalid files cause an error. Do not commit machine-specific paths or private credentials. Builds with `--source-commit` require a clean working tree. All tracked files, including `config/tools.json`, must match the specified commit.
 
+Choose the API address the browser will use before building. `server.proxy_target` applies only to the development proxy. Rebuild after changing `api_origin`. Keep all credentials out of frontend configuration.
+
+- **Separate origins on the same site**. The backend template `deploy/nginx/ryframe.conf` serves pages at `https://admin.example.com` and the API and WebSocket at `https://api.example.com`. Use `application_config_dir` as described above to select a public configuration directory outside the working tree. For a first setup, copy the frontend `config/app.toml` and `config/app.prod.toml` to a new directory. Preserve existing configuration. In the copy of `app.prod.toml`, set `api_origin = "https://api.example.com"` at the top level. Omit `/api/v1`. Use your own HTTPS subdomains on the same site so the browser can send `SameSite=Lax` cookies. An empty value sends requests to the static site serving the pages.
+- **Same origin**. Keep `api_origin = ""` and configure the site serving the pages to also proxy API requests. Route `/api/v1/` first, preserve the request path and the browser’s `Origin`, and enable WebSocket upgrades for `/api/v1/ws`. Retain separate rate limits for login, uploads and regular requests.
+
+For either setup, add the actual page origin to the backend’s `cors.allow_origins`. With separate origins, forward `OPTIONS` preflight requests and allow the API and `wss://api.example.com` endpoints in the page’s content security policy. Replace the example domains with the actual domains.
+
 ```powershell
 $env:APP_ENV = "prod"
 corepack pnpm build
 ```
 
-For a same-origin deployment, keep `api_origin` empty and serve the contents of `dist/` at the site root. The development proxy runs only locally. Configure the production reverse proxy to route `/api/v1/` to the backend first, preserving the request path and `Origin`. Enable WebSocket upgrades for `/api/v1/ws`. Include the site's browser origin in the backend's `cors.allow_origins`.
+Serve the public static files from `dist/` at the site root and block public access to `.vite/`. Open `/login` directly and refresh it. Only page navigations without a matching static file should fall back to `index.html`. Preserve the original status of API responses and missing static assets.
 
-Open `/login` directly and refresh it. Page navigations without a matching static file should return `index.html`. Keep API responses and missing asset errors intact. After login, check the browser's Network panel for the expected API data and a `101` response for the messaging connection.
+In the browser’s Network panel, confirm that `GET /api/v1/auth/csrf` returns `200` and JSON, login and session refresh work, and the messaging connection returns `101`. For an HTML response, check the request host and routing first. For `403`, check the browser’s `Origin`, the backend allowlist and cookies. Never fabricate the origin at the proxy.
+
+A browser can omit `Origin` when retrieving the challenge on the same origin. In that case, preserve the browser’s `Referer`, `Sec-Fetch-Site` and `Sec-Fetch-Mode` headers. The page can use `Referrer-Policy: strict-origin-when-cross-origin`. Login, refresh and logout still require `Origin`.
 
 Real acceptance uses `APP_ENV=test` or explicitly selected suitable configuration files. Before execution, `corepack pnpm build --real` requires the merged `api_origin` to be empty. Correct the environment file identified by the error; the build tool never overrides or rewrites user configuration.
 

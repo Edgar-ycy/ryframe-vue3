@@ -60,14 +60,23 @@ API 前缀继续只由 OpenAPI 生成的 `apiPrefix.generated.json` 提供。浏
 
 `config/tools.json` 的默认值是公开空对象 `{}`。需要选择另一份公开应用配置时，可在该文件的 `application_config_dir` 中填写工作树外的目录，例如 `{"application_config_dir":"D:/deployments/ryframe/frontend-config"}`。相对路径从前端根解析，公开配置只填写可交付给浏览器的信息。框架维护验收可选用优先级更高的 `.local-tests/frontend-tools.json`。两份工具文件都可缺省，存在但内容无效时会报错。请勿提交本机路径或私有凭据。使用 `--source-commit` 构建时，工作树必须干净，包括 `config/tools.json` 在内的受版本控制文件必须与指定提交一致。
 
+构建前先确定浏览器访问 API 的地址。`server.proxy_target` 只用于开发代理。修改 `api_origin` 后须重新构建，前端配置中不要放入任何凭据。
+
+- **同站分域**。后端的 `deploy/nginx/ryframe.conf` 模板把页面放在 `https://admin.example.com`，把 API 和 WebSocket 放在 `https://api.example.com`。按上文用 `application_config_dir` 选择仓外公开配置目录。首次设置时，复制前端 `config/app.toml` 和 `config/app.prod.toml` 到新目录，保留已有配置。在副本 `app.prod.toml` 顶层设置 `api_origin = "https://api.example.com"`，不要附加 `/api/v1`。两个 HTTPS 子域名须属于同一站点，以便浏览器发送 `SameSite=Lax` Cookie。若沿用空值，请求会落到页面站点的静态路由。
+- **同源**。保持 `api_origin = ""`，使用在页面站点同时代理 API 的配置。先转发 `/api/v1/`，保留请求路径和浏览器的 `Origin`，并为 `/api/v1/ws` 启用 WebSocket 升级。保留登录、上传和普通请求的各自限流规则。
+
+两种方式都将页面的实际来源填入后端 `cors.allow_origins`。分域时让代理放行 `OPTIONS` 预检，并在页面的内容安全策略中允许实际的 API 和 `wss://api.example.com` 地址。将示例域名替换为实际域名。
+
 ```powershell
 $env:APP_ENV = "prod"
 corepack pnpm build
 ```
 
-部署同源站点时，保持 `api_origin` 为空，把 `dist/` 的内容发布到站点根目录。开发代理只在本地生效。生产反向代理应先将 `/api/v1/` 转发到后端，保留原请求路径和 `Origin`，为 `/api/v1/ws` 启用 WebSocket 升级。后端 `cors.allow_origins` 应包含浏览器访问的站点来源。
+将 `dist/` 中的公开静态文件部署到站点根目录，禁止公开 `.vite/`。直接打开并刷新 `/login`。只有未命中静态文件的页面导航才回退到 `index.html`，API 响应和缺失的静态资源应保留原状态。
 
-用 `/login` 验证直访和刷新。未匹配静态文件的页面导航应返回 `index.html`，接口和缺失的静态资源应保留各自的响应。登录后在浏览器网络面板确认接口返回预期数据，消息连接返回 `101`。
+在浏览器网络面板确认 `GET /api/v1/auth/csrf` 返回 `200` 和 JSON，登录、刷新会话正常，消息连接返回 `101`。收到 HTML 时先核对请求域名与路由。遇到 `403` 时核对浏览器发出的 `Origin`、后端允许列表和 Cookie，勿在代理上伪造来源。
+
+浏览器同源读取挑战时可能省略 `Origin`。此时应保留浏览器发送的 `Referer`、`Sec-Fetch-Site` 和 `Sec-Fetch-Mode`。页面可设置 `Referrer-Policy: strict-origin-when-cross-origin`。登录、刷新和注销仍需要 `Origin`。
 
 真实验收使用 `APP_ENV=test` 或显式选择的合适配置文件。`corepack pnpm build --real` 在执行前要求合并后的 `api_origin` 为空；否则修正报错所指的环境文件，构建工具不会覆盖或改写用户配置。
 

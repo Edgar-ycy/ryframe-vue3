@@ -192,6 +192,7 @@ test(
     const input = { ...fixture(t, server.url), timeout_ms: 10_000 }
     for (const cache of ['cold', 'warm'] as const) {
       server.seen.static = 0
+      server.seen.authRequests.length = 0
       const result =
         cache === 'warm'
           ? await runCli({ ...input, cache })
@@ -214,6 +215,7 @@ test(
       assert.ok(row.duration_ms >= row.preparation_duration_ms)
       assert.ok(result.elapsed_ms >= row.duration_ms)
       assert.equal(server.seen.static, cache === 'cold' ? 2 : 1)
+      assert.deepEqual(server.seen.authRequests, ['POST /api/v1/auth/login'])
     }
     assert.deepEqual([...server.seen.addresses], [identity.client_address])
   },
@@ -251,6 +253,7 @@ test('测量阶段浏览器异常仅输出固定诊断且不产生成功项', { 
   assert.equal(row.session_failure, false)
   assert.equal(row.phase, 'measuring')
   assert.ok(row.diagnostics.includes('homepage_page_error'))
+  assert.deepEqual(server.seen.authRequests, ['POST /api/v1/auth/login'])
   assert.doesNotMatch(JSON.stringify(result), /private-fixture-password/u)
 })
 
@@ -273,6 +276,10 @@ test('测量期间刷新为同名异租户会话时拒绝发布成功', { timeou
   assert.equal(row.session_failure, false)
   assert.equal(row.failure, 'network_or_binding')
   assert.ok(row.diagnostics.includes('homepage_session_binding'))
+  assert.deepEqual(server.seen.authRequests, [
+    'POST /api/v1/auth/login',
+    'POST /api/v1/auth/refresh',
+  ])
 })
 
 test('超时保留预热和测量阶段，不误计登录失败', { timeout: 60_000 }, async (t) => {

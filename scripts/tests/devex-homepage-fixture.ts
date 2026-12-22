@@ -6,6 +6,7 @@ import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
 import type { AddressInfo } from 'node:net'
 import type { TestContext } from 'node:test'
+import ts from 'typescript'
 import { captureSourceInventory } from '../build-source-inventory.ts'
 import type { HomepageInput } from '../devex-homepage-input.ts'
 import type { runHomepage } from '../devex-homepage.ts'
@@ -18,6 +19,26 @@ export const identity = {
   client_address: '198.18.0.1',
 }
 const asset = '/assets/vite-cache.js'
+
+function browserScript(name: 'asset' | 'login' | 'page-error' | 'refresh') {
+  const file = new URL(`./fixtures/devex-homepage/${name}.ts`, import.meta.url)
+  const source = fs.readFileSync(file, 'utf8')
+  const { outputText, diagnostics } = ts.transpileModule(source, {
+    fileName: fileURLToPath(file),
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+    reportDiagnostics: true,
+  })
+  assert.equal(diagnostics?.length, 0, `首页夹具 ${name}.ts 转译失败`)
+  return outputText
+}
+
+// 在计时和监听开始前完成转译，页面仍使用同步经典脚本和同一可缓存资源。
+const scripts = {
+  asset: browserScript('asset'),
+  login: browserScript('login'),
+  pageError: browserScript('page-error'),
+  refresh: browserScript('refresh'),
+}
 
 export function fixture(t: TestContext, frontendUrl = 'http://127.0.0.1:4678'): HomepageInput {
   const parent = path.join(root, '.local-tests')
@@ -67,7 +88,7 @@ interface ServerOptions {
 export async function serverFixture(t: TestContext, options: ServerOptions = {}) {
   const seen = {
     static: 0,
-    login: 0,
+    authRequests: [] as string[],
     index: 0,
     addresses: new Set<string | string[] | undefined>(),
   }
@@ -90,9 +111,9 @@ export async function serverFixture(t: TestContext, options: ServerOptions = {})
           ? 'no-store'
           : 'public, max-age=31536000, immutable',
       })
-      response.end('globalThis.fixtureAssetLoaded = true')
+      response.end(scripts.asset)
     } else if (request.url === '/api/v1/auth/login' || request.url === '/api/v1/auth/refresh') {
-      seen.login += 1
+      seen.authRequests.push(`${request.method} ${request.url}`)
       response.writeHead(200, { 'Content-Type': 'application/json' })
       response.end(
         JSON.stringify({
@@ -113,14 +134,10 @@ export async function serverFixture(t: TestContext, options: ServerOptions = {})
         ${
           request.url === '/login'
             ? `<h1>RyFrame</h1><input placeholder="用户名"><input placeholder="密码" type="password"><button>登录</button>
-        <script>document.querySelector('button').onclick = async () => {
-          const response = await fetch('/api/v1/auth/login', {method:'POST'});
-          await response.json(); history.pushState({}, '', '/index');
-          document.body.innerHTML = '<main class="workspace"><h1>已登录首页</h1><section class="account-summary"><dl><dd>${identity.username}</dd></dl></section></main>';
-        }</script>`
+        <script data-username="${identity.username}">${scripts.login}</script>`
             : `<main class="workspace"><h1 style="font-size:48px">真实首页测量夹具</h1><section class="account-summary"><dl><dd>${identity.username}</dd></dl></section></main>
-        ${options.pageError ? '<script>throw new Error("private-fixture-password")</script>' : ''}
-        ${options.refreshWrong ? '<script>fetch("/api/v1/auth/refresh", {method:"POST"}).then(response => response.json())</script>' : ''}
+        ${options.pageError ? `<script>${scripts.pageError}</script>` : ''}
+        ${options.refreshWrong ? `<script>${scripts.refresh}</script>` : ''}
         ${options.outside ? `<img src="${options.outside}">` : ''}`
         }
       </body></html>`)

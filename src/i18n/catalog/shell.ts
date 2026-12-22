@@ -27,6 +27,7 @@ export const shellMessages = {
       },
       http: {
         requestFailed: '请求失败',
+        writeRefreshFailed: '写入已成功，但列表更新失败。请刷新列表，无需再次提交。',
         sessionNotInitialized: 'HTTP 会话尚未初始化',
         invalidResponse: '服务端返回了无效的响应格式',
         retryAfter: '{seconds} 秒后可重试。',
@@ -127,6 +128,7 @@ export const shellMessages = {
       },
       http: {
         requestFailed: 'Request failed.',
+        writeRefreshFailed: 'Changes were saved, but the list could not be updated. Refresh the list without submitting again.',
         sessionNotInitialized: 'The HTTP session has not been initialized.',
         invalidResponse: 'The server returned an invalid response format.',
         retryAfter: 'Retry in {seconds} seconds.',

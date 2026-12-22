@@ -1,10 +1,12 @@
 import { ElMessage } from 'element-plus'
 import { computed, onActivated, onDeactivated, onScopeDispose, ref, shallowRef, watch } from 'vue'
 
+import { translate } from '@/i18n'
 import { useAppliedListQuery } from '@/shared/query/useAppliedListQuery'
 import {
   assertServerStateScopeCurrent,
   invalidateServerStateResource,
+  reportServerStatePageError,
   useServerStateScope,
 } from '@/shared/query/client'
 import {
@@ -60,6 +62,9 @@ export function useFlatCrudResource<
     runAppliedQuery,
   } = useAppliedListQuery(resource.initialQuery())
 
+  // 列表仅使用一个观察器。普通查询仍经统一出口，写后刷新由本次操作负责提示。
+  let writeRefresh:
+    { query: typeof appliedQuery.value; operation: ServerStatePageOperation } | undefined
   const listQuery = useServerStateQuery<PageResponse<TRecord>>(
     authenticated,
     resource.key,
@@ -70,6 +75,18 @@ export function useFlatCrudResource<
         resource.adapter.list(query, requestSignal),
       )
     },
+    { meta: { errorMode: 'silent' } },
+  )
+  watch(
+    listQuery.errorUpdateCount,
+    () => {
+      const error = listQuery.error.value
+      if (!error || !authenticated()) return
+      const current = writeRefresh
+      if (current && current.query === appliedQuery.value && current.operation.isCurrent()) return
+      reportServerStatePageError(error)
+    },
+    { flush: 'sync' },
   )
 
   const editingRecord = shallowRef<TRecord>()
@@ -123,10 +140,8 @@ export function useFlatCrudResource<
       draftQuery.value = Object.assign({}, draftQuery.value, { page_size: value })
     },
   })
-  const deletingKey = computed(() => {
-    const command = deleteMutation.variables.value
-    return deleteMutation.pending.value && command ? resource.recordId(command.record) : null
-  })
+  const deletion = shallowRef<{ id: Id }>()
+  const deletingKey = computed(() => deletion.value?.id ?? null)
 
   function setQuery(query: TQuery): void {
     draftQuery.value = query
@@ -151,6 +166,7 @@ export function useFlatCrudResource<
     useServerStateScope(),
     () => {
       clearSuccessfulQuery()
+      deletion.value = undefined
       resetEditor()
     },
     { flush: 'sync' },
@@ -161,9 +177,13 @@ export function useFlatCrudResource<
   })
   onDeactivated(() => {
     pageActive.value = false
+    deletion.value = undefined
     resetEditor()
   })
-  onScopeDispose(stopScopeWatch)
+  onScopeDispose(() => {
+    pageActive.value = false
+    stopScopeWatch()
+  })
 
   function add(): void {
     resetEditor()
@@ -187,6 +207,7 @@ export function useFlatCrudResource<
   }
 
   async function refresh(): Promise<void> {
+    writeRefresh = undefined
     await refreshApplied(async () => {
       await listQuery.refetch({ throwOnError: true })
     })
@@ -208,12 +229,15 @@ export function useFlatCrudResource<
     return applyAndRefresh()
   }
 
+  const submissions = new WeakSet<ServerStatePageOperation>()
+
   async function submit(operation: ServerStatePageOperation): Promise<void> {
     if (saveMutation.pending.value) return
     const generation = pageGeneration
     const ownsPage = () => pageOperationIsCurrent(generation)
     const ownsDialog = () => ownsPage() && dialogVisible.value
-    operation.assertCurrent(ownsDialog)
+    operation.assertCurrent(() => ownsDialog() && !submissions.has(operation))
+    submissions.add(operation)
     const id = currentEditId.value
     const successMessage = id ? resource.messages.updateSuccess : resource.messages.addSuccess
     try {
@@ -234,38 +258,61 @@ export function useFlatCrudResource<
     } catch (error) {
       propagateServerStatePageOperationError(error, operation, ownsDialog)
     }
-    operation.assertCurrent(ownsDialog)
-    await invalidateServerStateResource(operation.scope, resource.key)
-    operation.assertCurrent(ownsDialog)
-    await refresh()
-    operation.apply(() => {
+    operation.assertCurrent(ownsPage)
+    if (dialogVisible.value) {
       dialogVisible.value = false
+      editingRecord.value = undefined
       ElMessage.success(successMessage)
-    }, ownsDialog)
+    }
+    await refreshAfterWrite(operation, ownsPage)
+  }
+
+  async function refreshAfterWrite(operation: ServerStatePageOperation, ownsPage: () => boolean) {
+    await invalidateServerStateResource(operation.scope, resource.key)
+    operation.assertCurrent(ownsPage)
+    const current = { query: appliedQuery.value, operation }
+    writeRefresh = current
+    try {
+      await refreshApplied(() => listQuery.refetch({ throwOnError: true }))
+      operation.assertCurrent(ownsPage)
+    } catch (error) {
+      operation.assertCurrent(ownsPage)
+      if (!(error instanceof HttpError && error.kind === 'cancelled')) {
+        reportServerStatePageError(
+          new HttpError(translate('shell.http.writeRefreshFailed'), { cause: error }),
+        )
+      }
+      throw error
+    } finally {
+      if (writeRefresh === current) writeRefresh = undefined
+    }
   }
 
   async function remove(record: TRecord): Promise<void> {
-    if (deleteMutation.pending.value) return
+    if (deletion.value) return
     const operation = beginServerStatePageOperation()
     const generation = pageGeneration
     const ownsOperation = () => pageOperationIsCurrent(generation)
-    const confirmed = await confirmAction(
-      resource.messages.deleteConfirm(record),
-      resource.messages.warningTitle,
-      { type: 'warning' },
-    )
-    if (!confirmed) return
-    operation.assertCurrent(ownsOperation)
+    const task = { id: resource.recordId(record) }
+    deletion.value = task
     try {
-      await deleteMutation.mutateAsync({ record, scope: operation.scope })
-    } catch (error) {
-      propagateServerStatePageOperationError(error, operation, ownsOperation)
+      const confirmed = await confirmAction(
+        resource.messages.deleteConfirm(record),
+        resource.messages.warningTitle,
+        { type: 'warning' },
+      )
+      if (!confirmed) return
+      operation.assertCurrent(ownsOperation)
+      try {
+        await deleteMutation.mutateAsync({ record, scope: operation.scope })
+      } catch (error) {
+        propagateServerStatePageOperationError(error, operation, ownsOperation)
+      }
+      operation.apply(() => ElMessage.success(resource.messages.deleteSuccess), ownsOperation)
+      await refreshAfterWrite(operation, ownsOperation)
+    } finally {
+      if (deletion.value === task) deletion.value = undefined
     }
-    operation.assertCurrent(ownsOperation)
-    await invalidateServerStateResource(operation.scope, resource.key)
-    operation.assertCurrent(ownsOperation)
-    await refresh()
-    operation.apply(() => ElMessage.success(resource.messages.deleteSuccess), ownsOperation)
   }
 
   return {

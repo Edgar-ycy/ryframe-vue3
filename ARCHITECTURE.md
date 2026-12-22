@@ -34,6 +34,32 @@
 
 ## 添加页面
 
+### 生成订单页面
+
+以下示例使用并列检出的后端和 `../ryframe-vue3`，前端已按[安装与运行](README.md#安装与运行)安装依赖。后端的 `config/tools.toml` 默认关闭前端同步。每次生成时加 `--sync-frontend`，即可同时更新契约、类型和页面。
+
+从后端根目录执行 `cargo generate -- new-business order-business --write`。按[订单模型示例](https://github.com/Edgar-ycy/ryframe/blob/main/docs/api.md#生成订单接口)在 `crates/order-business/src/resources/mod.rs` 中定义并登记 `Order`。使用下面两条命令预览和写入，先审阅差异再执行第二条。
+
+```powershell
+cargo generate -- resource --package order-business --model Order --sync-frontend
+cargo generate -- resource --package order-business --model Order --sync-frontend --write
+```
+
+在前端查看 `src/generated/resources/order/` 下的 `page.vue` 和 `registration.ts`。`src/features/registry.ts` 会自动发现页面，无需再手写路由或权限声明。在前端根目录运行 `corepack pnpm check --stage contract` 核验契约。
+
+对已初始化的开发库，先停止相关 API 和 Worker，在后端根目录检查两个迁移账本。本例使用默认租户数据目标 `shared-control` 和开发配置目录 `../ryframe-dev-config`。
+
+```powershell
+cargo migrate -- --config-dir ../ryframe-dev-config control status
+cargo migrate -- --config-dir ../ryframe-dev-config tenant-data status --target shared-control
+```
+
+审阅待执行的迁移后，按[后端首次运行指南](https://github.com/Edgar-ycy/ryframe/blob/main/README.md#下载后首次运行)依次执行 `control up`、`control verify` 和租户数据的 `up`、`verify`，再启动后端和前端。控制库迁移同步菜单和权限，租户数据迁移更新业务表。给测试角色授予所需权限后重新登录，用具备注册文件中 `permissionCode` 所列权限的账号打开订单页面，验证查询和允许的写操作，再用无权账号核对菜单隐藏和接口拒绝。
+
+要增加可空备注，在模型末尾追加 `pub remark: Option<String>,`，重复上面的资源生成和迁移步骤，检查新字段能否保存和回显。保留历史迁移，涉及删列或重命名时先阅读[模型结构演进](https://github.com/Edgar-ycy/ryframe/blob/main/docs/development.md#模型结构演进)。
+
+### 手写页面
+
 1. 在 `src/views/` 对应业务目录创建页面和局部组件。
 2. 将表单转换、状态文案等纯逻辑提取到 model 或 presentation 文件。
 3. 将列表查询、保存、删除等页面流程提取到 composable。

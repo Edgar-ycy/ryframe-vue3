@@ -34,6 +34,32 @@ The global entry point loads the official Element Plus dark variables before app
 
 ## Adding a Page
 
+### Generate an Order Page
+
+This example uses sibling checkouts of the backend and `../ryframe-vue3`. Install frontend dependencies as described in [Install and run](README.en.md#install-and-run). Frontend synchronization is off by default in the backend's `config/tools.toml`. Pass `--sync-frontend` each time to update the contract, types, and page together.
+
+Run `cargo generate -- new-business order-business --write` from the backend root. Follow the [order model example](https://github.com/Edgar-ycy/ryframe/blob/main/docs/api.en.md#generating-the-order-api) to define and register `Order` in `crates/order-business/src/resources/mod.rs`. Preview the changes with the first command below and review them before running the second.
+
+```powershell
+cargo generate -- resource --package order-business --model Order --sync-frontend
+cargo generate -- resource --package order-business --model Order --sync-frontend --write
+```
+
+In the frontend, inspect `page.vue` and `registration.ts` under `src/generated/resources/order/`. The registry in `src/features/registry.ts` discovers the page automatically, so you can skip manual route and permission declarations. Run `corepack pnpm check --stage contract` from the frontend root to verify the contract.
+
+For an initialized development database, stop the affected API and Worker processes and check both migration ledgers from the backend root. This example uses the default tenant data target `shared-control` and the development configuration directory `../ryframe-dev-config`.
+
+```powershell
+cargo migrate -- --config-dir ../ryframe-dev-config control status
+cargo migrate -- --config-dir ../ryframe-dev-config tenant-data status --target shared-control
+```
+
+Review pending migrations, then follow the [backend first-run guide](https://github.com/Edgar-ycy/ryframe/blob/main/README.en.md#first-run-after-downloading) to run `control up`, `control verify`, then `up` and `verify` for tenant data. Start the backend and frontend. The control migration syncs menus and permissions. The tenant data migration updates the business table. Grant the test role the required permissions and sign in again. Open the order page with an account that has the `permissionCode` listed in the registration and verify queries and permitted writes. With an unauthorized account, check that the menu is hidden and the API denies access.
+
+To add an optional remark, append `pub remark: Option<String>,` to the model. Repeat the resource generation and migration steps, then save and reopen a record to verify the new field. Preserve previous migrations and read [Evolving Model Structure](https://github.com/Edgar-ycy/ryframe/blob/main/docs/development.en.md#evolving-model-structure) before removing or renaming a column.
+
+### Write a Custom Page
+
 1. Create the page and its local components in the appropriate business directory under `src/views/`.
 2. Extract pure logic, such as form conversion and status text, into model or presentation files.
 3. Extract page flows, such as list queries, saving, and deletion, into composables.

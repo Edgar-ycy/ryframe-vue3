@@ -30,6 +30,10 @@ Initialize and configure the backend in its separate repository by following [Fi
 
 If login succeeds but the session contract is rejected, check that backend source, frontend OpenAPI and the database access catalog match. Invalid menu permission codes in an older development database may also fail strict session validation. Review the actual permission and menu differences before explicitly correcting them; refreshing the page is insufficient.
 
+If login returns `403` or messaging fails to connect, check the scheme, host, and port in the browser address bar. If the development server changed ports, add the actual page origin to `cors.allow_origins` in the private backend configuration and restart the backend. This setting takes the page origin. The API address in `server.proxy_target` may differ.
+
+Follow the [order page example](ARCHITECTURE.en.md#generate-an-order-page) to generate a list and form from a backend model and test them together.
+
 ## Runtime configuration
 
 Project configuration comes only from public TOML files. The sole environment selector is `APP_ENV`, accepting exactly `dev`, `test`, or `prod`, with `dev` as the default. Vite's `production` mode does not select `prod`. Public application configuration no longer reads `.env*` or `VITE_*` overrides; Vite's built-in `DEV` and `MODE` remain available.
@@ -58,6 +62,10 @@ Public `config/tools.json` defaults to the empty object `{}`. To select differen
 $env:APP_ENV = "prod"
 corepack pnpm build
 ```
+
+For a same-origin deployment, keep `api_origin` empty and serve the contents of `dist/` at the site root. The development proxy runs only locally. Configure the production reverse proxy to route `/api/v1/` to the backend first, preserving the request path and `Origin`. Enable WebSocket upgrades for `/api/v1/ws`. Include the site's browser origin in the backend's `cors.allow_origins`.
+
+Open `/login` directly and refresh it. Page navigations without a matching static file should return `index.html`. Keep API responses and missing asset errors intact. After login, check the browser's Network panel for the expected API data and a `101` response for the messaging connection.
 
 Real acceptance uses `APP_ENV=test` or explicitly selected suitable configuration files. Before execution, `corepack pnpm build --real` requires the merged `api_origin` to be empty. Correct the environment file identified by the error; the build tool never overrides or rewrites user configuration.
 

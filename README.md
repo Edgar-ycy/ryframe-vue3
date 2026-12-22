@@ -32,6 +32,10 @@ corepack pnpm dev
 前端 OpenAPI 和数据库访问目录是否配套。租户信息完整时，旧菜单权限码也可能使会话
 校验失败；已有开发版数据库需审阅具体权限与菜单差异后显式修正，不能仅通过刷新页面解决。
 
+登录返回 `403` 或消息连接失败时，核对浏览器地址栏中的协议、主机和端口。若开发服务器换了端口，请将实际页面来源加入后端私有配置的 `cors.allow_origins`，重启后端再试。这里填写页面来源，`server.proxy_target` 填写 API 地址。两者可能不同。
+
+想从后端模型生成列表和表单，可按[订单页面示例](ARCHITECTURE.md#生成订单页面)联调。
+
 ## 运行配置
 
 项目配置只从公开 TOML 文件读取，环境入口仅 `APP_ENV`，精确接受 `dev`、`test`、`prod`，缺省为 `dev`。Vite 的 `production` mode 不会自动选择 `prod`。公开应用配置不再读取 `.env*` 或 `VITE_*` 覆盖；Vite 内置 `DEV`、`MODE` 继续可用。
@@ -60,6 +64,10 @@ API 前缀继续只由 OpenAPI 生成的 `apiPrefix.generated.json` 提供。浏
 $env:APP_ENV = "prod"
 corepack pnpm build
 ```
+
+部署同源站点时，保持 `api_origin` 为空，把 `dist/` 的内容发布到站点根目录。开发代理只在本地生效。生产反向代理应先将 `/api/v1/` 转发到后端，保留原请求路径和 `Origin`，为 `/api/v1/ws` 启用 WebSocket 升级。后端 `cors.allow_origins` 应包含浏览器访问的站点来源。
+
+用 `/login` 验证直访和刷新。未匹配静态文件的页面导航应返回 `index.html`，接口和缺失的静态资源应保留各自的响应。登录后在浏览器网络面板确认接口返回预期数据，消息连接返回 `101`。
 
 真实验收使用 `APP_ENV=test` 或显式选择的合适配置文件。`corepack pnpm build --real` 在执行前要求合并后的 `api_origin` 为空；否则修正报错所指的环境文件，构建工具不会覆盖或改写用户配置。
 

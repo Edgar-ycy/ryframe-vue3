@@ -166,6 +166,8 @@ Windows 恢复验收需要支持 `__frontend-origin hold-sources` 的同一份�
 
 运行参数使用 `real_browser` 的 `fixture`、`serverMode`、`port`（默认 4174）、`runId`、`baseURL`、`gateEndpoint`、`previewResponseAudit` 和 `captchaCode`。业务套件和生成订单非空迁移验收都必须显式提供全新的 `runId`。正式业务 preview 还必须提供绝对 `previewResponseAudit` 路径。`baseURL` 只接受带端口的本机 HTTP 原点，外部服务的 IPC 通过绝对 `gateEndpoint` 显式绑定。`channel` 可用 `chrome`、`msedge` 及其 beta/dev/canary 通道；`chromium` 选择 Playwright 内置浏览器，缺省本机用 Chrome、CI 用内置浏览器。
 
+已取得恢复运行收据后，可在前端验收检出根目录运行 `node scripts/restore-configuration-check.ts`。它只读核对本地的站点、工具、运行和备份收据，以及登录租户与 11 个租户的密码映射。已有浏览器控制文件时会拒绝执行。成功只显示租户数量，失败只显示检查阶段及脱敏原因。该命令不启动浏览器或后端，不签发验收证明。
+
 恢复验收使用 `corepack pnpm check --stage browser --real --fixture core --server preview`。`real_browser.baseURL` 指向运行收据登记的受管生产站点。在 `real_browser.restore` 中完整提供 `bindings`、`runtimeReceipt`、`targetPlan`、`coordinatorDir`、`coordinatorSha`、`verifierDir`、`verifierSha` 和 `runnerSha`。路径必须为规范绝对路径，三项 SHA 必须为完整小写提交。协调后端、核验源码和测试 runner 分别核对各自的干净工作树；`verifierDir` 必须与 `real_browser.workerTool.root` 一致。协调后端保留原运行账本和证据，核验工具可以来自另一工作树。原生程序的路径、字节数和 SHA-256 必须与恢复启动时的登记一致。恢复租户密码放入 `real_browser.restorePasswords`，以租户 ID 为键。
 
 恢复演练中，`backendDir` 仍指向业务后端。`runtimeDir` 使用维护流程在 `coordinatorDir` 的 `.local-tests` 下提供的独立可写收据子目录。导出对象快照与删除复核在协调根执行，绑定 `runtimeReceipt` 和 `targetPlan`。恢复快照额外包含 `runtime_sha256` 和 `target_plan_sha256`，普通验收拒绝这两个字段。

@@ -1,7 +1,9 @@
 import { test } from './fixture'
 import { expect } from '@playwright/test'
-import { act, credentials, login, waitForApiResponse } from './support'
-import { createTenantWithPlan, openTenantDetails } from './tenant-support'
+import type { ProductChangePreview, TenantProductContext } from '@/api/modules/productPlan'
+import { act, credentials, isolatedName, login, waitForApiResponse } from './support'
+import { createPublishedPlan, createTenantWithPlan, openTenantDetails } from './tenant-support'
+import { observeRequestBudget } from './request-budget'
 import { changeInitialPassword } from './password-lifecycle-support'
 import { expectCleanDiagnostics, observeDiagnostics } from '../browser/support/diagnostics'
 import { expectNoSeriousAccessibilityViolations } from '../browser/support/accessibility'
@@ -30,8 +32,20 @@ test('空能力套餐仍可发布、分配并开通带配额的租户', async ({
   clientAddress,
 }, info) => {
   const diagnostics = observeDiagnostics(page)
+  const budget = observeRequestBudget(page)
   await login(page)
-  const { tenant, planName, planKey } = await createTenantWithPlan(page)
+  // 两份独立套餐都使用 v1。仅重选原套餐不会改变租户运行时版本。
+  const target = await createPublishedPlan(
+    page,
+    { planKey: isolatedName('target'), planName: isolatedName('目标套餐') },
+    budget.beforeProvisioning,
+  )
+  const { tenant, planName, planKey } = await createTenantWithPlan(
+    page,
+    'shared-control',
+    undefined,
+    budget.beforeProvisioning,
+  )
   await openTenantDetails(page, tenant)
   const quota = page.getByRole('region', { name: '配额配置', exact: true })
   for (const [label, value] of [
@@ -43,11 +57,19 @@ test('空能力套餐仍可发布、分配并开通带配额的租户', async ({
     ).toHaveText(value)
   }
   await expectNoSeriousAccessibilityViolations(page, '真实租户创建后容量页')
-  const context = await act(page, 'GET', `/api/v1/platform/tenants/${tenant}/product-context`, () =>
+  const contextPath = `/api/v1/platform/tenants/${tenant}/product-context`
+  const context = await act(page, 'GET', contextPath, () =>
     page.getByRole('tab', { name: '套餐与能力', exact: true }).click(),
   )
-  const previous = (await context.json()).data
-  expect(previous).toMatchObject({ plan_name: planName, overrides: [] })
+  const previous: TenantProductContext = (await context.json()).data
+  expect(previous).toMatchObject({
+    tenant_id: tenant,
+    plan_name: planName,
+    plan_key: planKey,
+    plan_version: 1,
+    overrides: [],
+  })
+  expect(previous.plan_version_id).toMatch(/^[1-9]\d*$/u)
   expectDisabledCapabilityCatalog(previous)
   const previousEpoch: string = previous.runtime_epoch
 
@@ -74,10 +96,13 @@ test('空能力套餐仍可发布、分配并开通带配额的租户', async ({
   } finally {
     await ownerContext.close()
   }
+  await budget.beforeProvisioning()
   await page.getByRole('button', { name: '变更套餐与能力', exact: true }).click()
   const change = page.getByRole('dialog', { name: '变更套餐与能力', exact: true })
   await change.getByRole('combobox', { name: '套餐', exact: true }).click()
-  await page.getByRole('option', { name: `${planName} (${planKey})`, exact: true }).click()
+  await page
+    .getByRole('option', { name: `${target.planName} (${target.planKey})`, exact: true })
+    .click()
   await change
     .locator('.el-select')
     .filter({
@@ -85,17 +110,47 @@ test('空能力套餐仍可发布、分配并开通带配额的租户', async ({
     })
     .click()
   await page.getByRole('option', { name: '版本号 1', exact: true }).click()
-  await act(page, 'POST', `/api/v1/platform/tenants/${tenant}/product-change-previews`, () =>
-    change.getByRole('button', { name: '生成预览', exact: true }).click(),
-  )
-  const applied = await act(
+  const previewed = await act(
     page,
     'POST',
-    `/api/v1/platform/tenants/${tenant}/product-changes`,
-    () => change.getByRole('button', { name: '应用变更', exact: true }).click(),
+    `/api/v1/platform/tenants/${tenant}/product-change-previews`,
+    () => change.getByRole('button', { name: '生成预览', exact: true }).click(),
   )
-  const current = (await applied.json()).data
-  expect(current).toMatchObject({ plan_name: planName, overrides: [] })
+  const preview: ProductChangePreview = (await previewed.json()).data
+  expect(preview.tenant_id).toBe(tenant)
+  expect(preview.runtime_epoch).toBe(previousEpoch)
+  expect(preview.current).toEqual(previous)
+  const replacement = {
+    tenant_id: tenant,
+    plan_name: target.planName,
+    plan_key: target.planKey,
+    plan_version: 1,
+    overrides: [],
+  }
+  expect(preview.target).toMatchObject(replacement)
+  expectDisabledCapabilityCatalog(preview.target)
+  const targetId = preview.target.plan_version_id
+  expect(targetId).toMatch(/^[1-9]\d*$/u)
+  expect(targetId).not.toBe(previous.plan_version_id)
+  const selection = { plan_version_id: targetId, overrides: [] }
+  expect(previewed.request().postDataJSON()).toEqual(selection)
+  expect(preview.plan_hash).toBeTruthy()
+  const [refreshed, applied] = await Promise.all([
+    waitForApiResponse(page, 'GET', contextPath),
+    act(page, 'POST', `/api/v1/platform/tenants/${tenant}/product-changes`, () =>
+      change.getByRole('button', { name: '应用变更', exact: true }).click(),
+    ),
+  ])
+  expect(applied.request().postDataJSON()).toEqual({
+    ...selection,
+    preview_runtime_epoch: previousEpoch,
+    plan_hash: preview.plan_hash,
+  })
+  const current: TenantProductContext = (await applied.json()).data
+  expect(current).toMatchObject({ ...replacement, plan_version_id: targetId })
+  expect(current.plan_name).not.toBe(previous.plan_name)
+  expect(refreshed.status()).toBe(200)
+  expect((await refreshed.json()).data).toEqual(current)
   expectDisabledCapabilityCatalog(current)
   expect(BigInt(current.runtime_epoch)).toBeGreaterThan(BigInt(previousEpoch))
   await expect(change).not.toBeVisible()

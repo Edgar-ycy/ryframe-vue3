@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Fixed rapid retries when a message connection closed immediately after the WebSocket handshake. Only the first valid `hello` frame on each connection resets the retry delay, marks the connection as active, and refreshes the inbox and unread count.
+
 - Fix unread notifications that stayed visible when the export center first opened. After a successful refresh, the drawer marks only displayed jobs as read. Late responses after closing the drawer or switching tenants no longer trigger a confirmation.
 
 ## [v1.0.0]

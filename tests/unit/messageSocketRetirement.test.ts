@@ -57,6 +57,18 @@ describe('握手中停止消息连接', () => {
         expect(delivery).not.toHaveBeenCalled()
         expect(schedule).not.toHaveBeenCalled()
         current.onopen?.(new Event('open'))
+        const hello = {
+          data: JSON.stringify({
+            v: 1,
+            type: 'hello',
+            connection_id: 'current',
+            locale: 'zh-CN',
+            heartbeat_secs: 25,
+          }),
+        } as MessageEvent
+        staleMessage?.(hello)
+        expect(state).toHaveBeenLastCalledWith('connecting')
+        current.onmessage?.(hello)
         current.onmessage?.(frame)
         expect(delivery).toHaveBeenCalledOnce()
         expect(state).toHaveBeenLastCalledWith('connected')

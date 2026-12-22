@@ -4,6 +4,7 @@ import { runtimeConfig } from '@/shared/config/runtimeConfig'
 import type { MessageSocketState } from '@/shared/messages/connection'
 import {
   decodeMessageSocketFrame,
+  isMessageSocketHello,
   parseMessageDelivery,
   parseMessageSocketError,
   parseTenantContextChanged,
@@ -82,6 +83,7 @@ export class MessageSocket {
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined
   private generation = 0
+  private readyGeneration = 0
 
   constructor(private readonly options: MessageSocketOptions) {}
 
@@ -127,8 +129,6 @@ export class MessageSocket {
     this.socket = socket
     socket.onopen = () => {
       if (!this.isCurrent(socket, generation)) return
-      this.reconnectAttempt = 0
-      this.setState('connected')
       this.startHeartbeat(socket)
     }
     socket.onmessage = (event) => this.handleMessage(socket, generation, event.data)
@@ -149,6 +149,14 @@ export class MessageSocket {
   private handleMessage(socket: MessageSocketLike, generation: number, raw: unknown): void {
     if (!this.isCurrent(socket, generation)) return
     const frame = decodeMessageSocketFrame(raw)
+    // 升级后仍可能因会话失效或连接数超限而关闭。首次有效 hello 才触发补拉。
+    if (isMessageSocketHello(frame)) {
+      if (socket.readyState !== SOCKET_OPEN || this.readyGeneration === generation) return
+      this.readyGeneration = generation
+      this.reconnectAttempt = 0
+      this.setState('connected')
+      return
+    }
     const delivery = parseMessageDelivery(frame)
     if (delivery) {
       this.options.onDelivery(delivery)

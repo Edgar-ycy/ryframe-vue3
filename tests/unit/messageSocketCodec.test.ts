@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   decodeMessageSocketFrame,
+  isMessageSocketHello,
   parseMessageDelivery,
   parseMessageSocketError,
   parseTenantContextChanged,
@@ -16,6 +17,26 @@ import { HttpError } from '@/shared/http/client'
 import { deliveryFrame } from './messageSocketFixtures'
 
 describe('消息帧编解码', () => {
+  it('仅接受有连接标识、语言和正整数心跳间隔的 v1 hello', () => {
+    const hello = { v: 1, type: 'hello', connection_id: 'abc', locale: 'zh-CN', heartbeat_secs: 25 }
+    expect(isMessageSocketHello(hello)).toBe(true)
+    for (const invalid of [
+      { v: 2 },
+      { type: 'pong' },
+      { connection_id: undefined },
+      { connection_id: ' ' },
+      { locale: null },
+      { locale: '' },
+      { heartbeat_secs: '25' },
+      { heartbeat_secs: 0 },
+      { heartbeat_secs: -1 },
+      { heartbeat_secs: 1.5 },
+      { heartbeat_secs: Number.MAX_SAFE_INTEGER + 1 },
+    ]) {
+      expect(isMessageSocketHello({ ...hello, ...invalid })).toBe(false)
+    }
+  })
+
   it('只接受完整的 v1 投递、上下文和错误帧', () => {
     expect(parseMessageDelivery(deliveryFrame())?.id).toBe('10')
     expect(

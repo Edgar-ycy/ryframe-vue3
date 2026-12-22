@@ -26,6 +26,22 @@ export function decodeMessageSocketFrame(raw: unknown): unknown {
   }
 }
 
+/** 服务端确认消息连接已就绪的 v1 hello 帧。 */
+export function isMessageSocketHello(raw: unknown): boolean {
+  return (
+    isRecord(raw) &&
+    raw.v === 1 &&
+    raw.type === 'hello' &&
+    typeof raw.connection_id === 'string' &&
+    raw.connection_id.trim().length > 0 &&
+    typeof raw.locale === 'string' &&
+    raw.locale.trim().length > 0 &&
+    typeof raw.heartbeat_secs === 'number' &&
+    Number.isSafeInteger(raw.heartbeat_secs) &&
+    raw.heartbeat_secs > 0
+  )
+}
+
 /** 解析服务端 v1 消息投递帧。 */
 export function parseMessageDelivery(raw: unknown): MessageRecord | undefined {
   if (!isRecord(raw)) return undefined

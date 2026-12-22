@@ -142,6 +142,64 @@ describe('消息连接生命周期', () => {
     connection.stop()
   })
 
+  it('连续升级后在 hello 前关闭会累积退避，仅当前连接的首个有效 hello 恢复就绪', async () => {
+    vi.useFakeTimers()
+    const first = createSocket(1)
+    const second = createSocket(1)
+    const third = createSocket(1)
+    const sockets = [first, second, third]
+    const delays: number[] = []
+    const ready = vi.fn()
+    const connection = new MessageSocket({
+      requestTicket: async () => 'ticket',
+      createSocket: () => sockets.shift()!,
+      apiBaseUrl: '/api',
+      origin: 'https://example.test',
+      onDelivery: vi.fn(),
+      onStateChange: (state) => {
+        if (state === 'connected') ready()
+      },
+      random: () => 0.5,
+      schedule: (callback, delay) => {
+        delays.push(delay)
+        return setTimeout(callback, delay)
+      },
+    })
+    const hello = {
+      v: 1,
+      type: 'hello',
+      connection_id: 'session',
+      locale: 'zh-CN',
+      heartbeat_secs: 25,
+    }
+    const received = (data: unknown) => ({ data: JSON.stringify(data) }) as MessageEvent
+    connection.start()
+    try {
+      await vi.advanceTimersByTimeAsync(0)
+      first.onopen?.(new Event('open'))
+      const staleMessage = first.onmessage
+      first.onclose?.({ code: 1008 } as CloseEvent)
+      await vi.advanceTimersByTimeAsync(500)
+      second.onopen?.(new Event('open'))
+      staleMessage?.(received(hello))
+      second.onmessage?.(received({ ...hello, heartbeat_secs: 0 }))
+      second.onclose?.({ code: 1006 } as CloseEvent)
+      expect(delays).toEqual([500, 1000])
+      expect(ready).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(1000)
+      third.onopen?.(new Event('open'))
+      expect(ready).not.toHaveBeenCalled()
+      third.onmessage?.(received(hello))
+      third.onmessage?.(received(hello))
+      expect(ready).toHaveBeenCalledOnce()
+      third.onclose?.({ code: 1006 } as CloseEvent)
+      expect(delays).toEqual([500, 1000, 500])
+    } finally {
+      connection.stop()
+    }
+  })
+
   it('连接错误、关闭与停止都会保持单一重连计划', async () => {
     const socket = createSocket(1)
     const schedule = vi.fn(() => 7 as unknown as ReturnType<typeof setTimeout>)

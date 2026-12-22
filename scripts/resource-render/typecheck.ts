@@ -5,6 +5,7 @@ import vm from 'node:vm'
 import { createRequire } from 'node:module'
 import type * as TypeScript from 'typescript'
 
+import { deleteLabelField } from './resource.ts'
 import type { renderFields } from './fields.ts'
 import type { renderTransport } from './transport.ts'
 import { verifyContract } from './typecheck/contract.ts'
@@ -282,14 +283,7 @@ assert.deepEqual(
 assert.equal(zh.labels.title, resource.labels.zh_cn)
 assert.equal(en.labels.title, resource.labels.en)
 assert.equal(zh.resource.recordId(recordValues), String(recordValues.id))
-const visibleString = (field: Field) =>
-  field.value_type === 'string' && (field.usage.read || field.usage.list)
-const label =
-  fields.find((field) => field.name === 'name' && visibleString(field)) ??
-  fields.find(visibleString)
-assert.ok(
-  zh.resource.messages
-    .deleteConfirm(recordValues)
-    .includes(String(recordValues[label?.name ?? 'id'])),
-)
+const label = String(recordValues[deleteLabelField(resource) ?? 'id'])
+assert.equal(zh.resource.messages.deleteConfirm(recordValues), `确定删除 ${label} 吗？`)
+assert.equal(en.resource.messages.deleteConfirm(recordValues), `Delete ${label}?`)
 console.log(`TypeScript 严格类型及运行时验证通过：${formFields.length} 个表单字段`)

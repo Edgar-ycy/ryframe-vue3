@@ -20,6 +20,7 @@ export interface Resource {
   storage: 'control_row' | 'tenant_data'
   tenant_field: string | null
   primary_key: readonly string[]
+  indexes?: readonly { name: string; fields: readonly string[]; unique: boolean }[]
   revision_field?: string | null
   labels: Labels
   fields: readonly ResourceField[]
@@ -62,16 +63,38 @@ function revisionMappings(resource: Resource) {
   }
 }
 
+// 删除确认只展示列表中的明确标识。其他字符串可能是正文、令牌或租户字段。
+export function deleteLabelField(resource: Resource): string | undefined {
+  const readable = (name: string) =>
+    name !== resource.tenant_field &&
+    resource.fields.some(
+      (field) =>
+        field.name === name &&
+        field.value_type === 'string' &&
+        field.widget === 'text' &&
+        !field.nullable &&
+        field.usage.read &&
+        field.usage.list,
+    )
+  if (readable('name')) return 'name'
+  const uniqueCode = resource.indexes?.some(
+    ({ fields, unique }) =>
+      unique &&
+      fields.includes('code') &&
+      (fields.length === 1 ||
+        (fields.length === 2 &&
+          resource.tenant_field !== null &&
+          fields.includes(resource.tenant_field))),
+  )
+  if (uniqueCode && readable('code')) return 'code'
+  return readable('title') ? 'title' : undefined
+}
+
 export function resourceDefinition(resource: Resource, mappings: FormMappings): string {
-  const { name, pascal_name: pascal, labels, fields } = resource
+  const { name, pascal_name: pascal, labels } = resource
   const recordId =
     [...resource.primary_key].reverse().find((name) => name !== resource.tenant_field) ?? 'id'
-  const readableString = (field: ResourceField) =>
-    field.value_type === 'string' && (field.usage.read || field.usage.list)
-  const label =
-    fields.find((field) => field.name === 'name' && readableString(field)) ??
-    fields.find(readableString)
-  const recordLabel = label?.name ?? recordId
+  const recordLabel = deleteLabelField(resource) ?? recordId
   const storage = resource.storage === 'tenant_data' ? '    storage: "tenant_data",\n' : ''
   const revision = revisionMappings(resource)
   return `function ${name}Resource(translate: Translate) {

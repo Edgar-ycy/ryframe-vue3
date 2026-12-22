@@ -41,6 +41,7 @@ type FixturePresentation = {
   resource: {
     storage?: FixtureResource['storage']
     recordId(record: Values): string
+    messages: { deleteConfirm(record: Values): string }
     emptyForm(): Values
     editForm(record: Values): Values
     createInput(form: Values): Values

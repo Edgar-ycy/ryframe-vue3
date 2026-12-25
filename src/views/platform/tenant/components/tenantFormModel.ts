@@ -1,5 +1,5 @@
 import type { CreateTenantPayload, UpdateTenantPayload } from '@/api/modules/tenant'
-import { PASSWORD_POLICY } from '@/shared/security/passwordPolicy'
+import { PASSWORD_POLICY, passwordValidationIssue } from '@/shared/security/passwordPolicy'
 
 export type TenantFormModel = {
   tenant_id: string
@@ -68,18 +68,9 @@ export function tenantPasswordValidationMessage(
   password: string,
   t: Translate,
 ): string | undefined {
-  if (password.length < PASSWORD_POLICY.min_length)
-    return t('tenantCapacity.passwordTooShort', { min: PASSWORD_POLICY.min_length })
-  if (password.length > PASSWORD_POLICY.max_length)
+  const issue = passwordValidationIssue(password)
+  if (issue === 'too_long')
     return t('tenantCapacity.passwordTooLong', { max: PASSWORD_POLICY.max_length })
-  if (!/^[!-~]+$/.test(password)) return t('tenantCapacity.passwordVisibleAscii')
-  if (PASSWORD_POLICY.required_classes.includes('uppercase') && !/[A-Z]/.test(password))
-    return t('tenantCapacity.passwordNeedsUppercase')
-  if (PASSWORD_POLICY.required_classes.includes('lowercase') && !/[a-z]/.test(password))
-    return t('tenantCapacity.passwordNeedsLowercase')
-  if (PASSWORD_POLICY.required_classes.includes('digit') && !/[0-9]/.test(password))
-    return t('tenantCapacity.passwordNeedsDigit')
-  if (PASSWORD_POLICY.required_classes.includes('special') && !/[^A-Za-z0-9]/.test(password))
-    return t('tenantCapacity.passwordNeedsSpecial')
+  if (issue === 'visible_ascii') return t('tenantCapacity.passwordVisibleAscii')
   return undefined
 }

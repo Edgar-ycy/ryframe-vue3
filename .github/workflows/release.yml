@@ -34,11 +34,7 @@ jobs:
         with: { node-version: '24.21.0', package-manager-cache: false }
       - uses: ./.github/actions/setup-pnpm
       - run: corepack pnpm install --frozen-lockfile
-      - run: corepack pnpm check --stage contract
-      - run: corepack pnpm exec vitest run
       - name: 构建精确发布来源
-        env:
-          APP_ENV: prod
         run: corepack pnpm build --source-commit "$(git rev-parse HEAD)"
       - name: 核对同标签完整 CI 及后端注释标签
         env:

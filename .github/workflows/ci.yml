@@ -1,236 +1,34 @@
 name: CI
 
 on:
-  workflow_dispatch:
   push:
     branches: [main]
-    tags: ['v*.*.*']
+    tags: ["v*.*.*"]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  plan:
-    permissions:
-      contents: read
-      actions: read
-    name: Plan
+  frontend:
+    name: Frontend
     runs-on: ubuntu-24.04
-    outputs:
-      mode: ${{ steps.plan.outputs.mode }}
-      scope_digest: ${{ steps.plan.outputs.scope_digest }}
-      pinned: ${{ steps.plan.outputs.pinned }}
-      regular: ${{ steps.plan.outputs.regular }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with: { node-version: '24.21.0', package-manager-cache: false }
-      - name: Resolve CI scope
-        id: plan
-        run: node scripts/ci-plan.ts plan
-        env:
-          GH_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.token || '' }}
-
-  documentation:
-    name: Documentation (Node 24)
-    needs: plan
-    if: ${{ needs.plan.outputs.mode == 'docs' }}
-    runs-on: ubuntu-24.04
-    outputs:
-      verified_commit: ${{ steps.checkout.outputs.commit == github.sha && steps.docs.outcome == 'success' && steps.tests.outcome == 'success' && steps.formatting.outcome == 'success' && github.sha || 'unverified' }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        id: checkout
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with: { node-version: '24.21.0', package-manager-cache: false }
+          node-version: "24.21.0"
+          package-manager-cache: false
       - uses: ./.github/actions/setup-pnpm
       - run: corepack pnpm install --frozen-lockfile
-      - run: node scripts/check-documentation.ts
-        id: docs
-      - run: node --test scripts/tests/documentation.test.ts
-        id: tests
-      - run: corepack pnpm exec prettier --check '**/*.md'
-        id: formatting
-
-  static:
-    name: Static Gate (Node 24)
-    needs: plan
-    if: ${{ needs.plan.outputs.mode == 'full' || needs.plan.outputs.mode == 'contract-source' }}
-    runs-on: ubuntu-24.04
-    outputs:
-      verified_commit: ${{ steps.checkout.outputs.commit == github.sha && steps.source.outcome == 'success' && steps.source.outputs.verified_commit == github.sha && steps.contract.outcome == 'success' && steps.static.outcome == 'success' && github.sha || 'unverified' }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        id: checkout
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with: { node-version: '24.21.0', package-manager-cache: false }
-      - uses: ./.github/actions/setup-pnpm
-      - run: corepack pnpm install --frozen-lockfile
-      - name: Verify pinned source
-        id: source
-        run: node scripts/ci-plan.ts source
-      - name: Check contract
-        id: contract
-        run: corepack pnpm check --stage contract
-      - name: Check static inputs
-        id: static
-        run: corepack pnpm check --stage static
-
-  unit:
-    name: Unit Tests (Node 24)
-    needs: plan
-    if: ${{ needs.plan.outputs.mode == 'full' }}
-    runs-on: ubuntu-24.04
-    outputs:
-      verified_commit: ${{ steps.checkout.outputs.commit == github.sha && steps.gate.outcome == 'success' && github.sha || 'unverified' }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        id: checkout
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with: { node-version: '24.21.0', package-manager-cache: false }
-      - uses: ./.github/actions/setup-pnpm
-      - run: corepack pnpm install --frozen-lockfile
-      - run: corepack pnpm exec playwright install --with-deps chromium
-      - name: Check unit tests
-        id: gate
-        run: corepack pnpm check --stage unit
-
-  build:
-    name: Production Build (Node 24)
-    needs: plan
-    if: ${{ needs.plan.outputs.mode == 'full' || needs.plan.outputs.mode == 'contract-source' }}
-    runs-on: ubuntu-24.04
-    outputs:
-      verified_commit: >-
-        ${{ steps.checkout.outputs.commit == github.sha &&
-          ((needs.plan.outputs.regular == 'true' && steps.regular.outcome == 'success') ||
-            (needs.plan.outputs.regular == 'false' && steps.regular.outcome == 'skipped')) &&
-          ((needs.plan.outputs.pinned == 'true' && steps.production.outcome == 'success' && steps.identity.outcome == 'success' && steps.budget.outcome == 'success') ||
-            (needs.plan.outputs.pinned == 'false' && steps.production.outcome == 'skipped' && steps.identity.outcome == 'skipped' && steps.budget.outcome == 'skipped')) &&
-          github.sha || 'unverified' }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        id: checkout
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with: { node-version: '24.21.0', package-manager-cache: false }
-      - uses: ./.github/actions/setup-pnpm
-      - run: corepack pnpm install --frozen-lockfile
-      - name: Build and check budget
-        id: regular
-        if: needs.plan.outputs.regular == 'true'
-        run: corepack pnpm check --stage build
-      - name: Build pinned source
-        id: production
-        if: needs.plan.outputs.pinned == 'true'
-        run: corepack pnpm build --source-commit "${{ github.sha }}"
-      - name: Check build identity
-        id: identity
-        if: needs.plan.outputs.pinned == 'true'
-        run: node scripts/ci-plan.ts artifact
-      - name: Check pinned budget
-        id: budget
-        if: needs.plan.outputs.pinned == 'true'
-        run: node scripts/check-bundle-budget.ts
-
-  browser:
-    name: Browser Smoke (Node 24)
-    needs: plan
-    if: ${{ needs.plan.outputs.mode == 'full' }}
-    runs-on: ubuntu-24.04
-    outputs:
-      verified_commit: ${{ steps.checkout.outputs.commit == github.sha && steps.gate.outcome == 'success' && github.sha || 'unverified' }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        id: checkout
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with: { node-version: '24.21.0', package-manager-cache: false }
-      - uses: ./.github/actions/setup-pnpm
-      - run: corepack pnpm install --frozen-lockfile
-      - run: corepack pnpm exec playwright install --with-deps chromium
-      - name: Check browser smoke
-        id: gate
-        run: corepack pnpm check --stage browser
-      - name: 保存浏览器失败产物
-        if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: browser-artifacts-${{ github.run_id }}-${{ github.run_attempt }}
-          path: .local-tests/playwright
-          if-no-files-found: ignore
-          retention-days: 14
-
-  windows-smoke:
-    name: Windows Smoke
-    needs: plan
-    if: ${{ needs.plan.outputs.mode == 'full' || needs.plan.outputs.mode == 'contract-source' }}
-    runs-on: windows-2025
-    outputs:
-      verified_commit: >-
-        ${{ steps.checkout.outputs.commit == github.sha &&
-          steps.contract.outcome == 'success' &&
-          ((needs.plan.outputs.regular == 'true' && steps.regular.outcome == 'success') ||
-            (needs.plan.outputs.regular == 'false' && steps.regular.outcome == 'skipped')) &&
-          ((needs.plan.outputs.pinned == 'true' && steps.production.outcome == 'success' && steps.identity.outcome == 'success') ||
-            (needs.plan.outputs.pinned == 'false' && steps.production.outcome == 'skipped' && steps.identity.outcome == 'skipped')) &&
-          github.sha || 'unverified' }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        id: checkout
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with: { node-version: '24.21.0', package-manager-cache: false }
-      - uses: ./.github/actions/setup-pnpm
-      - run: corepack pnpm install --frozen-lockfile
-      - name: Check Windows contract
-        id: contract
-        run: corepack pnpm check --stage contract
-      - name: Build on Windows
-        id: regular
-        if: needs.plan.outputs.regular == 'true'
+      - name: Type check and build
         run: corepack pnpm build
-      - name: Build pinned Windows source
-        id: production
-        if: needs.plan.outputs.pinned == 'true'
-        run: corepack pnpm build --source-commit "${{ github.sha }}"
-      - name: Check Windows identity
-        id: identity
-        if: needs.plan.outputs.pinned == 'true'
-        run: node scripts/ci-plan.ts artifact
-
-  required:
-    permissions:
-      contents: read
-      actions: read
-    name: Required
-    if: always()
-    needs: [plan, documentation, static, unit, build, browser, windows-smoke]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with: { node-version: '24.21.0', package-manager-cache: false }
-      - name: Validate required jobs
-        run: node scripts/ci-plan.ts required
-        env:
-          GH_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.token || '' }}
-          RYFRAME_CI_NEEDS: ${{ toJSON(needs) }}

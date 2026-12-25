@@ -50,7 +50,7 @@
 import { ElMessage, type FormInstance, type FormItemRule, type FormRules } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { useServerStateScope } from '@/shared/query/client'
-import { PASSWORD_POLICY } from '@/shared/security/passwordPolicy'
+import { PASSWORD_POLICY, passwordValidationIssue } from '@/shared/security/passwordPolicy'
 import { createProfilePasswordSubmission } from '../profilePasswordSubmission'
 import { useProfilePasswordMutation } from '../useProfileMutations'
 
@@ -118,25 +118,9 @@ function resetPasswordForm(): void {
 }
 
 function passwordValidationMessage(password: string): string | undefined {
-  if (password.length < PASSWORD_POLICY.min_length) {
-    return t('account.passwordTooShort', { min: PASSWORD_POLICY.min_length })
-  }
-  if (password.length > PASSWORD_POLICY.max_length) {
-    return t('account.passwordTooLong', { max: PASSWORD_POLICY.max_length })
-  }
-  if (!/^[!-~]+$/.test(password)) return t('account.passwordVisibleAscii')
-  if (PASSWORD_POLICY.required_classes.includes('uppercase') && !/[A-Z]/.test(password)) {
-    return t('account.passwordNeedsUppercase')
-  }
-  if (PASSWORD_POLICY.required_classes.includes('lowercase') && !/[a-z]/.test(password)) {
-    return t('account.passwordNeedsLowercase')
-  }
-  if (PASSWORD_POLICY.required_classes.includes('digit') && !/[0-9]/.test(password)) {
-    return t('account.passwordNeedsDigit')
-  }
-  if (PASSWORD_POLICY.required_classes.includes('special') && !/[^A-Za-z0-9]/.test(password)) {
-    return t('account.passwordNeedsSpecial')
-  }
+  const issue = passwordValidationIssue(password)
+  if (issue === 'too_long') return t('account.passwordTooLong', { max: PASSWORD_POLICY.max_length })
+  if (issue === 'visible_ascii') return t('account.passwordVisibleAscii')
   return undefined
 }
 </script>

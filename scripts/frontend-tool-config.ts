@@ -37,9 +37,7 @@ export function loadFrontendToolConfig(root: string): {
       Array.isArray(value) ||
       Object.keys(value).some(
         (key) =>
-          !['application_config_dir', 'api_contract', 'real_browser', 'browser_smoke'].includes(
-            key,
-          ),
+          !['api_contract', 'real_browser', 'browser_smoke'].includes(key),
       )
     ) {
       throw new Error(`前端工具配置 ${inputs[index]} 字段无效；请核对工具配置结构`)

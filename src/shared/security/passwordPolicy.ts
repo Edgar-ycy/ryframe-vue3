@@ -9,31 +9,17 @@ const generatedPolicy = policy as Omit<typeof policy, 'required_classes'> & {
 
 export const PASSWORD_POLICY = Object.freeze(generatedPolicy)
 
+export type PasswordValidationIssue = 'too_long' | 'visible_ascii'
+
+export function passwordValidationIssue(password: string): PasswordValidationIssue | null {
+  if (password.length > PASSWORD_POLICY.max_length) return 'too_long'
+  if (!/^[!-~]+$/.test(password)) return 'visible_ascii'
+  return null
+}
+
 export function newPasswordValidationMessage(password: string): string | null {
-  if (password.length < PASSWORD_POLICY.min_length) {
-    return `密码长度不能少于 ${PASSWORD_POLICY.min_length} 个字符`
-  }
-  if (password.length > PASSWORD_POLICY.max_length) {
-    return `密码长度不能超过 ${PASSWORD_POLICY.max_length} 个字符`
-  }
-  if (!/^[!-~]+$/.test(password)) {
-    return '密码只能包含可见 ASCII 字符且不能包含空格'
-  }
-
-  for (const requiredClass of PASSWORD_POLICY.required_classes) {
-    if (requiredClass === 'uppercase' && !/[A-Z]/.test(password)) {
-      return '密码必须包含至少一个大写字母'
-    }
-    if (requiredClass === 'lowercase' && !/[a-z]/.test(password)) {
-      return '密码必须包含至少一个小写字母'
-    }
-    if (requiredClass === 'digit' && !/[0-9]/.test(password)) {
-      return '密码必须包含至少一个数字'
-    }
-    if (requiredClass === 'special' && !/[^A-Za-z0-9]/.test(password)) {
-      return '密码必须包含至少一个特殊字符'
-    }
-  }
-
+  const issue = passwordValidationIssue(password)
+  if (issue === 'too_long') return `密码长度不能超过 ${PASSWORD_POLICY.max_length} 个字符`
+  if (issue === 'visible_ascii') return '密码只能包含可见 ASCII 字符且不能包含空格'
   return null
 }

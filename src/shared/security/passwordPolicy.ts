@@ -1,6 +1,13 @@
 import policy from './passwordPolicy.generated.json'
 
-export const PASSWORD_POLICY = Object.freeze(policy)
+type PasswordClass = 'uppercase' | 'lowercase' | 'digit' | 'special'
+
+// OpenAPI 默认值可能不含任何必需字符类；后端仍可按 auth.password_policy 配置。
+const generatedPolicy = policy as Omit<typeof policy, 'required_classes'> & {
+  required_classes: readonly PasswordClass[]
+}
+
+export const PASSWORD_POLICY = Object.freeze(generatedPolicy)
 
 export function newPasswordValidationMessage(password: string): string | null {
   if (password.length < PASSWORD_POLICY.min_length) {

@@ -100,7 +100,7 @@ export function buildContext(
   root: string,
   environment: NodeJS.ProcessEnv = process.env,
   observeToolchain: ToolchainObserver = observedToolchain,
-  selectedEnvironment = environment.APP_ENV ?? 'dev',
+  selectedEnvironment?: string,
 ): BuildContext {
   const toolchain = observeToolchain(root, environment)
   const { configuration } = loadFrontendConfiguration(root, selectedEnvironment)
@@ -118,7 +118,7 @@ export function buildSourceSnapshot(
   root: string,
   environment: NodeJS.ProcessEnv = process.env,
   observeToolchain: ToolchainObserver = observedToolchain,
-  selectedEnvironment = environment.APP_ENV ?? 'dev',
+  selectedEnvironment?: string,
 ): BuildSourceSnapshot {
   const sources = sourceDomains(captureSourceInventory(root))
   const build = buildContext(root, environment, observeToolchain, selectedEnvironment)

@@ -144,7 +144,7 @@ function launch(
     restore: restore === undefined ? undefined : targetBinding(restore),
   })
   if (Buffer.byteLength(open) + 1 > 16_384) throw failure('恢复来源窗口输入超限')
-  const env: NodeJS.ProcessEnv = { APP_ENV: 'test' }
+  const env: NodeJS.ProcessEnv = {}
   for (const [key, value] of Object.entries(process.env)) {
     if (/^(?:SystemRoot|WINDIR|TEMP|TMP)$/iu.test(key)) env[key] = value
   }

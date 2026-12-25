@@ -133,7 +133,7 @@ function sourceToken(executable: string, root: string, sources: readonly SourceD
       maxBuffer: 4096,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...toolProcessEnvironment(), APP_ENV: 'test' },
+      env: toolProcessEnvironment(),
     }),
   )
   if (

@@ -152,7 +152,7 @@ export function checkApplicationPath(
 export function applicationDirectory(
   root: string,
   directory: string | undefined,
-  environment: string,
+  _environment: string,
 ): string {
   checkApplicationPath(root, { directory: true, label: `公开配置 root ${root}` })
   const raw =
@@ -161,6 +161,6 @@ export function applicationDirectory(
       : path.isAbsolute(directory)
         ? directory
         : `${root}${path.sep}${directory}`
-  checkApplicationPath(raw, { directory: true, label: `${raw} (APP_ENV=${environment})` })
+  checkApplicationPath(raw, { directory: true, label: `${raw}/app.toml` })
   return raw
 }

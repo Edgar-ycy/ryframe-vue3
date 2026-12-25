@@ -213,7 +213,7 @@ export function buildExternalReceipt(
   } catch (error) {
     if ((error as NodeJS.ErrnoException | null | undefined)?.code !== 'ENOENT') throw error
   }
-  const configuration = loadFrontendConfiguration(root, environment.APP_ENV ?? 'dev')
+  const configuration = loadFrontendConfiguration(root)
   requireSameOrigin(configuration)
   let tracked: string[]
   try {

@@ -71,7 +71,6 @@ export function toolProcessEnvironment(
     Object.entries(environment).filter(([name]) => {
       const key = name.toUpperCase()
       return (
-        key === 'APP_ENV' ||
         (!key.startsWith('RYFRAME_') && !key.startsWith('APP_') && key !== 'PLAYWRIGHT_CHANNEL')
       )
     }),

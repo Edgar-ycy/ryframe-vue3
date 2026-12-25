@@ -82,14 +82,14 @@ export function runBuild(
       sourceCommit: options.sourceCommit ?? 'development',
     }
   }
-  const configuration = configure(root, environment.APP_ENV ?? 'dev')
+  const configuration = configure(root)
   if (options.real) requireSameOrigin(configuration)
   identify(root, options.sourceCommit)
   const trackSource = options.real || options.sourceCommit !== undefined
   const before = trackSource ? capture(root, environment) : undefined
   if (
     trackSource &&
-    !isDeepStrictEqual(configuration, configure(root, environment.APP_ENV ?? 'dev'))
+    !isDeepStrictEqual(configuration, configure(root))
   ) {
     throw new Error('执行任务前公开配置或工具来源发生漂移；请稳定文件后重试')
   }

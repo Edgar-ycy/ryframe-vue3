@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import process from 'node:process'
 import { normalizeApiOrigin } from '../src/shared/config/apiEndpoint.ts'
 import { parseApplicationToml } from './application-config-toml.ts'
 import { applicationDirectory, checkApplicationPath } from './application-config-paths.ts'
@@ -20,8 +19,16 @@ export interface ApplicationConfiguration {
 
 type ConfigurationInput = { path: string; bytes: Buffer; label: string }
 type ServerDocument = { host?: string; port?: number; proxy_target?: string }
-type ConfigurationDocument = { api_origin?: string; server?: ServerDocument }
-type CompleteConfiguration = { api_origin: string; server: Required<ServerDocument> }
+type ConfigurationDocument = {
+  environment?: ApplicationConfiguration['environment']
+  api_origin?: string
+  server?: ServerDocument
+}
+type CompleteConfiguration = {
+  environment: ApplicationConfiguration['environment']
+  api_origin: string
+  server: Required<ServerDocument>
+}
 
 const own = (value: object, key: string) => Object.hasOwn(value, key)
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
@@ -56,21 +63,17 @@ function sourceName(root: string, file: string): string {
 function readInputs(
   root: string,
   directory: string,
-  environment: ApplicationConfiguration['environment'],
 ): ConfigurationInput[] {
-  return ['app.toml', `app.${environment}.toml`].flatMap((name, index) => {
-    const raw = `${directory}${path.sep}${name}`
-    const label = `${normalizedPath(raw)} (APP_ENV=${environment})`
-    const file = checkApplicationPath(raw, { optional: index === 0, label })
-    if (file === undefined) return []
-    let bytes: Buffer
-    try {
-      bytes = fs.readFileSync(file)
-    } catch (error) {
-      throw ioFailure(label, error as NodeJS.ErrnoException)
-    }
-    return [{ path: sourceName(root, file), bytes, label }]
-  })
+  const raw = `${directory}${path.sep}app.toml`
+  const file = checkApplicationPath(raw, { label: normalizedPath(raw) })
+  if (file === undefined) throw failure('读取', normalizedPath(raw), '缺少 app.toml')
+  let bytes: Buffer
+  try {
+    bytes = fs.readFileSync(file)
+  } catch (error) {
+    throw ioFailure(normalizedPath(raw), error as NodeJS.ErrnoException)
+  }
+  return [{ path: sourceName(root, file), bytes, label: normalizedPath(raw) }]
 }
 
 function parseDocument(input: ConfigurationInput) {
@@ -126,7 +129,13 @@ function validate(
   complete: true,
 ): asserts document is CompleteConfiguration
 function validate(document: unknown, label: string, complete = false): void {
-  object(document, ['api_origin', 'server'], label, 'root')
+  object(document, ['environment', 'api_origin', 'server'], label, 'root')
+  if (own(document, 'environment')) {
+    const value = document.environment
+    if (value !== 'dev' && value !== 'test' && value !== 'prod') {
+      throw failure('字段校验', label, 'environment 必须为 dev、test 或 prod')
+    }
+  }
   if (own(document, 'api_origin')) origin(document.api_origin, label, 'api_origin', true)
   let server: Record<string, unknown> | undefined
   if (own(document, 'server')) {
@@ -154,20 +163,20 @@ function validate(document: unknown, label: string, complete = false): void {
   }
   if (
     complete &&
-    (!own(document, 'api_origin') ||
+    (!own(document, 'environment') ||
+      !own(document, 'api_origin') ||
       !server ||
       !own(server, 'host') ||
       !own(server, 'port') ||
       !own(server, 'proxy_target'))
   ) {
-    throw failure('字段校验', label, '缺少 api_origin 或 server.host/port/proxy_target 必需字段')
+    throw failure('字段校验', label, '缺少 environment、api_origin 或 server.host/port/proxy_target 必需字段')
   }
 }
 
 export function loadApplicationConfig(
   root: string,
   {
-    environment = process.env.APP_ENV ?? 'dev',
     directory,
   }: { environment?: string; directory?: string } = {},
 ): ApplicationConfiguration {
@@ -180,21 +189,16 @@ export function loadApplicationConfig(
   ) {
     throw new Error('公开配置目录必须为非空路径且不含 NUL、CR 或 LF')
   }
-  if (environment !== 'dev' && environment !== 'test' && environment !== 'prod') {
-    throw new Error('公开配置 APP_ENV 仅允许精确 dev/test/prod；请修正环境选择')
-  }
-  const selectedDirectory = applicationDirectory(root, directory, environment)
+  const selectedDirectory = applicationDirectory(root, directory, 'app')
   const absoluteRoot = path.resolve(root)
-  const before = readInputs(absoluteRoot, selectedDirectory, environment)
-  let merged: ConfigurationDocument = {}
-  for (const input of before) {
-    const document = parseDocument(input)
-    validate(document, input.label)
-    merged = { ...merged, ...document, server: { ...merged.server, ...document.server } }
-  }
-  const label = `${sourceName(absoluteRoot, selectedDirectory)} (APP_ENV=${environment})`
+  const before = readInputs(absoluteRoot, selectedDirectory)
+  const input = before[0]
+  const document = parseDocument(input)
+  validate(document, input.label)
+  const merged = document
+  const label = `${sourceName(absoluteRoot, selectedDirectory)}/app.toml`
   validate(merged, label, true)
-  const after = readInputs(absoluteRoot, selectedDirectory, environment)
+  const after = readInputs(absoluteRoot, selectedDirectory)
   if (
     before.length !== after.length ||
     before.some(
@@ -204,7 +208,7 @@ export function loadApplicationConfig(
     throw failure('来源核对', label, '读取期间配置字节或所选文件集合发生漂移；请稳定文件后重试')
   }
   return {
-    environment,
+    environment: merged.environment,
     publicConfig: { apiOrigin: origin(merged.api_origin, label, 'api_origin', true) },
     server: {
       host: merged.server.host,

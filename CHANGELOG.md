@@ -6,6 +6,8 @@
 
 - 升级前端依赖到当前兼容版本，包括 Vue 3.5.48、Element Plus 2.14.10、Vite 8.4.6、Vitest 5.1.2、ESLint 10.17、Stylelint 18.3 和 Playwright 1.66，并重新生成适配 Element Plus 2.14.10 的 TreeSelect 可访问性补丁。TypeScript 保持 6.0.3、Sass 保持 1.109.0，以符合 `vue-tsc`、`typescript-eslint` 和 Vite 的兼容范围。
 
+- 前端公开配置收敛为唯一的 `config/app.toml`：运行模式由根字段 `environment` 提供，Vite、浏览器运行时与构建来源共用该文件；不再读取 `APP_ENV`，也不使用按环境拆分的配置文件。
+
 - 修复消息连接在 WebSocket 握手后立即断开时频繁重连的问题。每次连接只在首次收到有效的 `hello` 帧后重置重试间隔、显示已连接并补拉收件箱和未读数。
 
 - 修复首次打开导出任务中心时未读提醒不消失的问题。抽屉刷新成功后只将当前显示的任务标为已读，关闭抽屉或切换租户后，迟到的刷新结果不会触发确认。

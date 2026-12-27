@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "backend_repository": "Edgar-ycy/ryframe",
-  "backend_commit": "095a316858bf2ca8b3957392910d083320fcb113",
+  "backend_commit": "94c3da8908f916f7e35ab89841435dc71606b80b",
   "openapi_path": "openapi/openapi.json",
   "openapi_version": "3.1.0",
   "sha256": "7a3ef79295593740642824b336fc9496367e3969411cb6afb14d36a7bd6f0f76"

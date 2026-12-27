@@ -76,13 +76,27 @@ test('中英文说明文档变化只更新完整来源，不伪造产品或工�
 
 test('公开配置文件、构建参数和工具链变化都不能复用收据', (t) => {
   const root = fixture(t)
-  const environment = { ...buildEnvironment(root), VITE_lowercase_input: 'PRIVATE-LEGACY-SENTINEL' }
+  const environment = {
+    ...buildEnvironment(root),
+    VITE_lowercase_input: 'PRIVATE-LEGACY-SENTINEL',
+  }
   const before = buildSourceSnapshot(root, environment)
-  assert.equal(before.build.configuration.environment, environment.APP_ENV ?? 'dev')
+  assert.equal(before.build.configuration.environment, 'dev')
   assert.doesNotMatch(JSON.stringify(before.build), /PRIVATE-LEGACY-SENTINEL|VITE_lowercase_input/u)
-  const selected = path.join(root, `config/app.${before.build.configuration.environment}.toml`)
+  const selected = path.join(root, 'config/app.toml')
   const original = readFileSync(selected)
-  writeFileSync(selected, '[server]\nport = 6001\n')
+  writeFileSync(
+    selected,
+    [
+      'environment = "dev"',
+      'api_origin = ""',
+      '[server]',
+      'host = "localhost"',
+      'port = 6001',
+      'proxy_target = "http://localhost:8080"',
+      '',
+    ].join('\n'),
+  )
   assert.throws(() => writeBuildReceipt(root, before, environment), /有效构建配置/u)
   writeFileSync(selected, original)
   const receipt = writeBuildReceipt(root, before, environment)
@@ -110,14 +124,27 @@ test('公开配置文件、构建参数和工具链变化都不能复用收据',
   )
 })
 
-test('preview 按保存的 APP_ENV 核对文件而不要求当前 shell 重现选择，仍核对产物', (t) => {
+test('preview 按保存的 app.toml 核对文件而不要求当前 shell 重现选择，仍核对产物', (t) => {
   const root = fixture(t)
   const environment = buildEnvironment(root)
-  const builtWith = { ...environment, APP_ENV: 'test', VITE_BUILD_LABEL: 'candidate' }
+  writeFileSync(
+    path.join(root, 'config/app.toml'),
+    [
+      'environment = "test"',
+      'api_origin = ""',
+      '[server]',
+      'host = "localhost"',
+      'port = 5173',
+      'proxy_target = "http://localhost:8080"',
+      '',
+    ].join('\n'),
+  )
+  const builtWith = { ...environment, VITE_BUILD_LABEL: 'candidate' }
   const before = buildSourceSnapshot(root, builtWith)
+  assert.equal(before.build.configuration.environment, 'test')
   const receipt = writeBuildReceipt(root, before, builtWith)
   assert.deepEqual(
-    verifyBuildReceipt(root, { ...environment, APP_ENV: 'prod', VITE_BUILD_LABEL: 'other-shell' }),
+    verifyBuildReceipt(root, { ...environment, VITE_BUILD_LABEL: 'other-shell' }),
     receipt,
   )
   writeFileSync(path.join(root, 'dist/app.js'), 'console.log(43)')

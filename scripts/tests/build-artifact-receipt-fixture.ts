@@ -84,7 +84,7 @@ export function frontendBuild(head: string, files: FixtureBuildFile[]) {
       configuration: {
         environment: 'test',
         directory: 'config',
-        files: [{ path: 'config/app.test.toml', sha256: '6'.repeat(64) }],
+        files: [{ path: 'config/app.toml', sha256: '6'.repeat(64) }],
         tools: [],
       },
       identity: {

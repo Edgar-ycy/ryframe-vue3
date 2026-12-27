@@ -11,5 +11,5 @@ writeFileSync(
 )
 writeFileSync(
   '.local-tests/target-dispatch.json',
-  JSON.stringify({ entry: __filename, cwd: process.cwd(), environment: process.env.APP_ENV }),
+  JSON.stringify({ entry: __filename, cwd: process.cwd() }),
 )

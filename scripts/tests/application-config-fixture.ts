@@ -13,6 +13,7 @@ const repository = fileURLToPath(new URL('../..', import.meta.url))
 const loader = new URL('../application-config.ts', import.meta.url).href
 const childEntry = fileURLToPath(new URL('./application-config-child.ts', import.meta.url))
 export const defaults = {
+  environment: 'dev',
   api_origin: '',
   server: { host: 'localhost', port: 5173, proxy_target: 'http://localhost:8080' },
 }
@@ -29,7 +30,6 @@ export function fixture(t: TestContext) {
   const write = (name: string, value: unknown) =>
     fs.writeFileSync(path.join(root, name), name.endsWith('.toml') ? toml(value) : json(value))
   write('config/app.toml', defaults)
-  for (const environment of ['dev', 'test', 'prod']) write(`config/app.${environment}.toml`, {})
   return { root, write }
 }
 

@@ -60,10 +60,7 @@ function sourceName(root: string, file: string): string {
   )
 }
 
-function readInputs(
-  root: string,
-  directory: string,
-): ConfigurationInput[] {
+function readInputs(root: string, directory: string): ConfigurationInput[] {
   const raw = `${directory}${path.sep}app.toml`
   const file = checkApplicationPath(raw, { label: normalizedPath(raw) })
   if (file === undefined) throw failure('读取', normalizedPath(raw), '缺少 app.toml')
@@ -170,15 +167,17 @@ function validate(document: unknown, label: string, complete = false): void {
       !own(server, 'port') ||
       !own(server, 'proxy_target'))
   ) {
-    throw failure('字段校验', label, '缺少 environment、api_origin 或 server.host/port/proxy_target 必需字段')
+    throw failure(
+      '字段校验',
+      label,
+      '缺少 environment、api_origin 或 server.host/port/proxy_target 必需字段',
+    )
   }
 }
 
 export function loadApplicationConfig(
   root: string,
-  {
-    directory,
-  }: { environment?: string; directory?: string } = {},
+  { directory }: { environment?: string; directory?: string } = {},
 ): ApplicationConfiguration {
   if (
     typeof root !== 'string' ||

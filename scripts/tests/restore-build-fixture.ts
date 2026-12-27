@@ -10,6 +10,7 @@ type FixtureOptions = {
   toolConfig?: string
   identity?: string
   ignored?: readonly string[]
+  environment?: 'dev' | 'test' | 'prod'
 }
 
 type FixtureProgram = 'restore-build-vite' | 'restore-build-pnpm' | 'restore-build-wrong-pnpm'
@@ -32,7 +33,6 @@ export function buildEnvironment(root: string) {
   writeFileSync(cli, fixtureProgram('restore-build-pnpm', 'mjs'))
   return {
     ...process.env,
-    APP_ENV: 'dev',
     npm_config_user_agent: 'pnpm/11.20.0 npm/? node/? win32 x64',
     npm_execpath: cli,
   }
@@ -45,6 +45,7 @@ export function fixture(
     toolConfig = 'frontend-tool-config.ts',
     identity = 'build-identity.ts',
     ignored = [],
+    environment = 'dev',
   }: FixtureOptions = {},
 ) {
   const local = path.resolve('.local-tests/node-unit')
@@ -75,13 +76,11 @@ export function fixture(
   writeFileSync(
     path.join(root, 'config/app.toml'),
     stringify({
+      environment,
       api_origin: '',
       server: { host: 'localhost', port: 5173, proxy_target: 'http://localhost:8080' },
     }) + '\n',
   )
-  for (const environment of ['dev', 'test', 'prod']) {
-    writeFileSync(path.join(root, `config/app.${environment}.toml`), '# 使用公共默认值\n')
-  }
   const layout = ['vite.config.ts', `scripts/${toolConfig}`, `scripts/${identity}`]
   if (loader) layout.push(`scripts/${loader}`)
   for (const file of layout) {

@@ -51,42 +51,42 @@
 
       <section class="metric-grid" :aria-label="t('monitor.overview.runtime')">
         <article class="metric-card">
-          <span>{{ t('monitor.overview.workerMode') }}</span
-          ><strong>{{ snapshot.jobs.mode }}</strong>
+          <span>{{ t('monitor.overview.workerMode') }}</span><strong>{{
+            snapshot.jobs.mode
+          }}</strong>
         </article>
         <article class="metric-card">
-          <span>{{ t('monitor.overview.scheduler') }}</span
-          ><strong>{{
+          <span>{{ t('monitor.overview.scheduler') }}</span><strong>{{
             snapshot.jobs.scheduler_enabled
               ? t('monitor.overview.schedulerEnabled')
               : t('monitor.overview.schedulerDisabled')
           }}</strong>
         </article>
         <article class="metric-card">
-          <span>{{ t('monitor.overview.cpu') }}</span
-          ><strong>{{ formatPercent(snapshot.system.cpu_usage) }}</strong>
+          <span>{{ t('monitor.overview.cpu') }}</span><strong>{{
+            formatPercent(snapshot.system.cpu_usage)
+          }}</strong>
         </article>
         <article class="metric-card">
-          <span>{{ t('monitor.overview.memory') }}</span
-          ><strong>{{ formatMemory() }}</strong>
+          <span>{{ t('monitor.overview.memory') }}</span><strong>{{ formatMemory() }}</strong>
         </article>
         <article class="metric-card">
-          <span>{{ t('monitor.overview.activeConnections') }}</span
-          ><strong>{{ snapshot.database_pool.active_connections ?? '—' }}</strong>
+          <span>{{ t('monitor.overview.activeConnections') }}</span><strong>{{
+            snapshot.database_pool.active_connections ?? '—'
+          }}</strong>
         </article>
         <article class="metric-card">
-          <span>{{ t('monitor.overview.enabledSchedules') }}</span
-          ><strong>{{ snapshot.jobs.enabled_schedules }}</strong>
+          <span>{{ t('monitor.overview.enabledSchedules') }}</span><strong>{{
+            snapshot.jobs.enabled_schedules
+          }}</strong>
         </article>
         <article class="metric-card">
-          <span>{{ t('monitor.overview.scheduleLag') }}</span
-          ><strong>{{
+          <span>{{ t('monitor.overview.scheduleLag') }}</span><strong>{{
             t('monitor.overview.seconds', { value: snapshot.jobs.schedule_lag_seconds.toFixed(2) })
           }}</strong>
         </article>
         <article class="metric-card">
-          <span>{{ t('monitor.overview.total') }}</span
-          ><strong>{{ snapshot.jobs.total }}</strong>
+          <span>{{ t('monitor.overview.total') }}</span><strong>{{ snapshot.jobs.total }}</strong>
         </article>
       </section>
 

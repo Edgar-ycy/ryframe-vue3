@@ -208,14 +208,10 @@ function fixture(t: TestContext, fault?: Fault) {
   const targetPlan = store(path.join(base, 'target.json'), planValue)
   const bindings = store(live.paths.bindings, live.bindingsBytes)
   const folder = path.join(source, 'configuration')
-  const common = store(
-    path.join(folder, 'app.toml'),
-    Buffer.from('[rate_limit]\ncapacity=191\nwindow_secs=17\napi_window_secs=63\n'),
-  )
   const config = store(
-    path.join(folder, 'app.test.toml'),
+    path.join(folder, 'app.toml'),
     Buffer.from(
-      '[rate_limit]\ncapacity=202\n[rate_limit.api_limits]\n"POST /api/v1/auth/login"=13\n',
+      '[rate_limit]\ncapacity=202\nwindow_secs=17\napi_window_secs=63\n[rate_limit.api_limits]\n"POST /api/v1/auth/login"=13\n',
     ),
   )
   const { authority } = restoreRuntimeBinding({
@@ -241,8 +237,7 @@ function fixture(t: TestContext, fault?: Fault) {
           api: {
             directory: folder,
             files: {
-              'app.toml': { bytes: common.bytes, sha256: common.sha256 },
-              'app.test.toml': { bytes: config.bytes, sha256: config.sha256 },
+              'app.toml': { bytes: config.bytes, sha256: config.sha256 },
             },
           },
         },

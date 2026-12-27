@@ -84,8 +84,10 @@ function rateLimits(
   const registered = fields(api.files)
   const limits: Record<string, unknown> = {}
   const rules: Record<string, unknown> = {}
-  for (const name of ['app.toml', 'app.test.toml']) {
-    if (name === 'app.toml' && !Object.hasOwn(registered, name)) continue
+  if (Object.keys(registered).join(',') !== 'app.toml') {
+    throw new Error('API 配置必须只绑定 config/app.toml')
+  }
+  for (const name of ['app.toml']) {
     const file = fields(registered[name])
     exactObject(file, ['bytes', 'sha256'], 'API 配置')
     const bytes = files.bytes({ ...file, path: path.join(folder, name) }, folder)

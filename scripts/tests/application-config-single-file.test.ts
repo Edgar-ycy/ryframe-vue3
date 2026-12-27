@@ -21,7 +21,10 @@ test('仓库只读取 config/app.toml 并能直接运行开发配置', () => {
   assert.equal(config.environment, 'dev')
   assert.equal(config.publicConfig.apiOrigin, '')
   assert.equal(config.server.proxyTarget, 'http://localhost:8080')
-  assert.deepEqual(config.files.map((file) => file.path), ['config/app.toml'])
+  assert.deepEqual(
+    config.files.map((file) => file.path),
+    ['config/app.toml'],
+  )
 })
 
 test('运行模式来自文件且 APP_ENV 不参与选择', () => {
@@ -43,10 +46,7 @@ test('运行模式来自文件且 APP_ENV 不参与选择', () => {
 
 test('缺少 app.toml、未知字段或错误运行模式均拒绝', () => {
   const missing = fixture()
-  assert.throws(
-    () => loadApplicationConfig(missing, { directory: 'config' }),
-    /IO ENOENT/u,
-  )
+  assert.throws(() => loadApplicationConfig(missing, { directory: 'config' }), /IO ENOENT/u)
   fs.rmSync(missing, { recursive: true, force: true })
   for (const source of [
     "environment='dev'\napi_origin=''\nsecret='private-marker'\n[server]\nhost='localhost'\nport=5173\nproxy_target='http://localhost:8080'\n",

@@ -66,8 +66,16 @@ test('身份坏文件、未知字段、非法 UTF-8、旧 env 形状及链接均
 test('real 非空 origin 在身份、类型检查、构建和收据副作用前拒绝', (t) => {
   const root = fixture(t)
   fs.writeFileSync(
-    path.join(root, 'config/app.test.toml'),
-    'api_origin = "https://public.example.invalid"\n',
+    path.join(root, 'config/app.toml'),
+    [
+      'environment = "test"',
+      'api_origin = "https://public.example.invalid"',
+      '[server]',
+      'host = "localhost"',
+      'port = 5173',
+      'proxy_target = "http://localhost:8080"',
+      '',
+    ].join('\n'),
   )
   const forbidden = () => {
     throw new Error('不应执行')
@@ -91,7 +99,7 @@ test('real 非空 origin 在身份、类型检查、构建和收据副作用前�
   assert.equal(fs.existsSync(path.join(root, '.local-tests/build')), false)
 })
 
-test('普通 wrapper 在实际任务前写 development，APP_ENV 不从 production mode 推导', (t) => {
+test('普通 wrapper 在实际任务前写 development，运行模式不依赖 shell 环境', (t) => {
   const root = fixture(t)
   const environment = buildEnvironment(root)
   const tasks: string[] = []
@@ -109,9 +117,9 @@ test('普通 wrapper 在实际任务前写 development，APP_ENV 不从 producti
   assert.deepEqual(tasks, ['app-types', 'production-build'])
 })
 
-test('构建入口在任务执行前拒绝缺失、非法及混入私有字段的所选文件', (t) => {
+test('构建入口在任务执行前拒绝缺失、非法及混入私有字段的 app.toml', (t) => {
   const root = fixture(t)
-  const selected = path.join(root, 'config/app.test.toml')
+  const selected = path.join(root, 'config/app.toml')
   const forbidden = () => {
     throw new Error('输入非法时禁止副作用')
   }
@@ -123,7 +131,7 @@ test('构建入口在任务执行前拒绝缺失、非法及混入私有字段�
     publish: forbidden,
   }
   fs.rmSync(selected)
-  assert.throws(() => runBuild(root, { real: true }, options), /APP_ENV=test.*ENOENT/u)
+  assert.throws(() => runBuild(root, { real: true }, options), /app\.toml.*ENOENT/u)
   for (const value of ['PRIVATE-SENTINEL invalid', 'password = "PRIVATE-SENTINEL"', '[]']) {
     fs.writeFileSync(selected, value)
     assert.throws(

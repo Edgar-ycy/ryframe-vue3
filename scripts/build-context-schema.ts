@@ -82,13 +82,10 @@ export function validateBuildContext(value: unknown): BuildContext {
   descriptors(configuration.tools)
   const prefix =
     configuration.directory === '.' ? '' : configuration.directory.replace(/\/$/u, '') + '/'
-  const selected = prefix + `app.${configuration.environment}.toml`
+  const selected = prefix + 'app.toml'
   const names = configuration.files.map((file) => file.path)
-  if (
-    !isDeepStrictEqual(names, [selected]) &&
-    !isDeepStrictEqual(names, [prefix + 'app.toml', selected])
-  ) {
-    throw new Error('前端构建配置必须按公共、所选环境顺序绑定实际来源')
+  if (!isDeepStrictEqual(names, [selected])) {
+    throw new Error('前端构建配置必须绑定唯一的 config/app.toml 来源')
   }
   const toolNames = configuration.tools.map((file) => file.path)
   const expectedTools = ['config/tools.json', '.local-tests/frontend-tools.json'].filter((name) =>

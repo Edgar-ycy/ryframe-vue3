@@ -70,9 +70,7 @@ export function toolProcessEnvironment(
   return Object.fromEntries(
     Object.entries(environment).filter(([name]) => {
       const key = name.toUpperCase()
-      return (
-        (!key.startsWith('RYFRAME_') && !key.startsWith('APP_') && key !== 'PLAYWRIGHT_CHANNEL')
-      )
+      return !key.startsWith('RYFRAME_') && !key.startsWith('APP_') && key !== 'PLAYWRIGHT_CHANNEL'
     }),
   )
 }

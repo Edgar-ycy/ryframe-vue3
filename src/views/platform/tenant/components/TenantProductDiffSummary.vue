@@ -3,16 +3,13 @@
     <strong>{{ title }}</strong>
     <template v-if="hasDiff">
       <p v-if="diff.added.length">
-        <span>{{ t('productPlans.added') }}</span
-        >{{ diff.added.join(', ') }}
+        <span>{{ t('productPlans.added') }}</span>{{ diff.added.join(', ') }}
       </p>
       <p v-if="diff.removed.length">
-        <span>{{ t('productPlans.removed') }}</span
-        >{{ diff.removed.join(', ') }}
+        <span>{{ t('productPlans.removed') }}</span>{{ diff.removed.join(', ') }}
       </p>
       <p v-if="diff.changed.length">
-        <span>{{ t('productPlans.changed') }}</span
-        >{{ diff.changed.join(', ') }}
+        <span>{{ t('productPlans.changed') }}</span>{{ diff.changed.join(', ') }}
       </p>
     </template>
     <p v-else>{{ t('productPlans.noDiff') }}</p>

@@ -18,11 +18,11 @@ function fixture(t: TestContext) {
   fs.writeFileSync(
     path.join(root, 'config/app.toml'),
     stringify({
+      environment: 'dev',
       api_origin: '',
       server: { host: 'localhost', port: 5173, proxy_target: 'http://localhost:8080' },
     }),
   )
-  fs.writeFileSync(path.join(root, 'config/app.dev.toml'), '# 使用公共默认值\n')
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   return root
 }

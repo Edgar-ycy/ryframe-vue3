@@ -6,9 +6,9 @@ import test from 'node:test'
 import { fixture, fixtureProgram, buildEnvironment } from './restore-build-fixture.ts'
 import { buildExternalReceipt, receiptPath } from '../restore-build.ts'
 
-test('外部构建确实派生目标工作树的 Vite 入口，并向它传递文件选择环境', (t) => {
-  const root = fixture(t, { loader: 'application-config.mjs' })
-  const environment = { ...buildEnvironment(root), APP_ENV: 'test' }
+test('外部构建确实派生目标工作树的 Vite 入口', (t) => {
+  const root = fixture(t, { loader: 'application-config.mjs', environment: 'test' })
+  const environment = buildEnvironment(root)
   const head = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
   const entry = path.join(root, 'node_modules/vite/target-vite.cjs')
   fs.writeFileSync(entry, fixtureProgram('restore-build-vite', 'cjs'))
@@ -27,7 +27,7 @@ test('外部构建确实派生目标工作树的 Vite 入口，并向它传递�
   const dispatched: unknown = JSON.parse(
     fs.readFileSync(path.join(root, '.local-tests/target-dispatch.json'), 'utf8'),
   )
-  assert.deepEqual(dispatched, { entry, cwd: root, environment: 'test' })
+  assert.deepEqual(dispatched, { entry, cwd: root })
   assert.equal(receipt.build.identity.frontend_commit, head)
   assert.equal(receipt.build.configuration.environment, 'test')
   assert.ok(

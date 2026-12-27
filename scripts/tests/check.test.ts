@@ -3,7 +3,7 @@ import test from 'node:test'
 import { checkTasks, parseArguments } from '../check-plan.ts'
 import { checkTaskEnvironment, verifyConsumerDocument } from '../check.ts'
 
-test('浏览器任务通过 CLI 控制，子进程只继承应用选择与第三方环境', () => {
+test('浏览器任务通过 CLI 控制，子进程不继承旧应用或 Playwright 环境', () => {
   const inherited = {
     RYFRAME_E2E_RUN_ID: 'old',
     APP_SCOPE_ID: 'old',
@@ -16,7 +16,7 @@ test('浏览器任务通过 CLI 控制，子进程只继承应用选择与第三
     smoke,
     checkTasks('browser', { real: true, fixture: 'business', server: 'preview' })[0],
   ]) {
-    assert.deepEqual(checkTaskEnvironment(task, inherited), { APP_ENV: 'test', PATH: 'host-tools' })
+    assert.deepEqual(checkTaskEnvironment(task, inherited), { PATH: 'host-tools' })
   }
   assert.equal(smoke.node?.[0], 'scripts/run-browser.ts')
   assert.equal(inherited.RYFRAME_E2E_RUN_ID, 'old')

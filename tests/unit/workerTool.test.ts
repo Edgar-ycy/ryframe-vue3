@@ -107,9 +107,10 @@ describe('Worker 跨仓正式工具绑定', () => {
         maxBuffer: 4096,
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
-        env: expect.objectContaining({ APP_ENV: 'test' }),
+        env: expect.any(Object),
       }),
     )
+    expect(native.verify.mock.calls[0][2].env).not.toHaveProperty('APP_ENV')
     expect(JSON.parse(native.verify.mock.calls[0][2].input)).toEqual({
       format_version: 1,
       root: backend,

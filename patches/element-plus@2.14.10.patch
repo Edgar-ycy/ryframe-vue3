@@ -1,0 +1,326 @@
+diff --git a/es/components/popper/src/trigger.vue_vue_type_script_setup_true_lang.mjs b/es/components/popper/src/trigger.vue_vue_type_script_setup_true_lang.mjs
+index c4e5bb0..5149a68 100644
+--- a/es/components/popper/src/trigger.vue_vue_type_script_setup_true_lang.mjs
++++ b/es/components/popper/src/trigger.vue_vue_type_script_setup_true_lang.mjs
+@@ -4,6 +4,7 @@ import { useForwardRef } from "../../../hooks/use-forward-ref/index.mjs";
+ import { POPPER_INJECTION_KEY } from "./constants.mjs";
+ import { popperTriggerProps } from "./trigger.mjs";
+ import { OnlyChild } from "../../slot/src/only-child.mjs";
++import { treeSelectAriaKey } from "../../select/src/token.mjs";
+ import { unrefElement } from "@vueuse/core";
+ import { isNil } from "lodash-unified";
+ import { computed, createBlock, createCommentVNode, defineComponent, inject, mergeProps, onBeforeUnmount, onMounted, openBlock, renderSlot, unref, watch, withCtx } from "vue";
+@@ -15,9 +16,11 @@ var trigger_vue_vue_type_script_setup_true_lang_default = /*@__PURE__*/ defineCo
+ 	props: popperTriggerProps,
+ 	setup(__props, { expose: __expose }) {
+ 		const props = __props;
++		const treeSelectAria = inject(treeSelectAriaKey, void 0);
+ 		const { role, triggerRef } = inject(POPPER_INJECTION_KEY, void 0);
+ 		useForwardRef(triggerRef);
+ 		const ariaControls = computed(() => {
++			if (treeSelectAria && props.id === treeSelectAria.treeId) return void 0;
+ 			return ariaHaspopup.value ? props.id : void 0;
+ 		});
+ 		const ariaDescribedby = computed(() => {
+diff --git a/es/components/select/src/option2.mjs b/es/components/select/src/option2.mjs
+index 1ce8521..20f7894 100644
+--- a/es/components/select/src/option2.mjs
++++ b/es/components/select/src/option2.mjs
+@@ -11,9 +11,9 @@ function _sfc_render(_ctx, _cache, $props, $setup, $data, $options) {
+ 	return withDirectives((openBlock(), createElementBlock("li", mergeProps({
+ 		id: _ctx.id,
+ 		class: _ctx.containerKls,
+-		role: "option",
+-		"aria-disabled": _ctx.isDisabled || void 0,
+-		"aria-selected": _ctx.itemSelected
++		role: _ctx.$options.name === "ElTreeSelectOption" ? "none" : "option",
++		"aria-disabled": _ctx.$options.name === "ElTreeSelectOption" ? void 0 : _ctx.isDisabled || void 0,
++		"aria-selected": _ctx.$options.name === "ElTreeSelectOption" ? void 0 : _ctx.itemSelected
+ 	}, { [toHandlerKey(_ctx.mouseMoveEventName)]: _cache[0] || (_cache[0] = (...args) => _ctx.hoverItem && _ctx.hoverItem(...args)) }, {
+ 		onMousedown: _cache[1] || (_cache[1] = (...args) => _ctx.handleMousedown && _ctx.handleMousedown(...args)),
+ 		onClick: _cache[2] || (_cache[2] = withModifiers((...args) => _ctx.selectOptionClick && _ctx.selectOptionClick(...args), ["stop"]))
+diff --git a/es/components/select/src/select.vue_vue_type_script_lang.mjs b/es/components/select/src/select.vue_vue_type_script_lang.mjs
+index 82a98e5..e477b11 100644
+--- a/es/components/select/src/select.vue_vue_type_script_lang.mjs
++++ b/es/components/select/src/select.vue_vue_type_script_lang.mjs
+@@ -7,14 +7,14 @@ import { ElScrollbar } from "../../scrollbar/index.mjs";
+ import ClickOutside from "../../../directives/click-outside/index.mjs";
+ import { ElTag } from "../../tag/index.mjs";
+ import { useProps } from "../../select-v2/src/useProps.mjs";
+-import { selectKey } from "./token.mjs";
++import { selectKey, treeSelectAriaKey } from "./token.mjs";
+ import option_default from "./option2.mjs";
+ import select_dropdown_default from "./select-dropdown.mjs";
+ import { useSelect } from "./useSelect.mjs";
+ import options_default from "./options.mjs";
+ import { selectEmits, selectProps } from "./select.mjs";
+ import option_group_default from "./option-group.mjs";
+-import { computed, defineComponent, getCurrentInstance, onBeforeUnmount, provide, reactive, toRefs, watch } from "vue";
++import { computed, defineComponent, getCurrentInstance, inject, onBeforeUnmount, provide, reactive, toRefs, watch } from "vue";
+ //#region ../../packages/components/select/src/select.vue?vue&type=script&lang.ts
+ const COMPONENT_NAME = "ElSelect";
+ const warnHandlerMap = /* @__PURE__ */ new WeakMap();
+@@ -60,6 +60,8 @@ var select_vue_vue_type_script_lang_default = defineComponent({
+ 	emits: selectEmits,
+ 	setup(props, { emit, slots }) {
+ 		const instance = getCurrentInstance();
++		const inheritedTreeSelectAria = inject(treeSelectAriaKey, void 0);
++		const treeSelectAria = inheritedTreeSelectAria?.ownerUid === getCurrentInstance().parent?.uid ? inheritedTreeSelectAria : void 0;
+ 		const warnRecord = getWarnHandlerRecord(instance.appContext);
+ 		warnRecord.count += 1;
+ 		instance.appContext.config.warnHandler = warnRecord.handler;
+@@ -138,6 +140,7 @@ var select_vue_vue_type_script_lang_default = defineComponent({
+ 		});
+ 		return {
+ 			...API,
++			treeSelectAria,
+ 			modelValue,
+ 			selectedLabel,
+ 			calculatorRef,
+diff --git a/es/components/select/src/select2.mjs b/es/components/select/src/select2.mjs
+index 411e959..20770da 100644
+--- a/es/components/select/src/select2.mjs
++++ b/es/components/select/src/select2.mjs
+@@ -13,6 +13,9 @@ const _hoisted_1 = [
+ 	"aria-activedescendant",
+ 	"aria-controls",
+ 	"aria-expanded",
++	"aria-label",
++	"id",
++	"role",
+ 	"aria-label"
+ ];
+ const _hoisted_2 = ["textContent"];
+@@ -30,7 +33,7 @@ function _sfc_render(_ctx, _cache, $props, $setup, $data, $options) {
+ 	return withDirectives((openBlock(), createElementBlock("div", mergeProps({
+ 		ref: "selectRef",
+ 		class: [_ctx.nsSelect.b(), _ctx.nsSelect.m(_ctx.selectSize)]
+-	}, { [toHandlerKey(_ctx.mouseEnterEventName)]: _cache[11] || (_cache[11] = ($event) => _ctx.states.inputHovering = true) }, { onMouseleave: _cache[12] || (_cache[12] = ($event) => _ctx.states.inputHovering = false) }), [createVNode(_component_el_tooltip, {
++	}, { id: _ctx.treeSelectAria?.treeId, role: _ctx.treeSelectAria ? "tree" : void 0, "aria-label": _ctx.treeSelectAria?.label, [toHandlerKey(_ctx.mouseEnterEventName)]: _cache[11] || (_cache[11] = ($event) => _ctx.states.inputHovering = true) }, { onMouseleave: _cache[12] || (_cache[12] = ($event) => _ctx.states.inputHovering = false) }), [createVNode(_component_el_tooltip, {
+ 		ref: "tooltipRef",
+ 		visible: _ctx.dropdownMenuVisible,
+ 		placement: _ctx.placement,
+@@ -208,12 +211,12 @@ function _sfc_render(_ctx, _cache, $props, $setup, $data, $options) {
+ 					role: "combobox",
+ 					readonly: !_ctx.filterable,
+ 					spellcheck: "false",
+-					"aria-activedescendant": _ctx.hoverOption?.id || void 0,
+-					"aria-controls": _ctx.contentId,
++					"aria-activedescendant": _ctx.treeSelectAria ? void 0 : _ctx.hoverOption?.id || void 0,
++					"aria-controls": _ctx.treeSelectAria?.treeId || _ctx.contentId,
+ 					"aria-expanded": _ctx.dropdownMenuVisible,
+ 					"aria-label": _ctx.ariaLabel,
+ 					"aria-autocomplete": "none",
+-					"aria-haspopup": "listbox",
++					"aria-haspopup": _ctx.treeSelectAria ? "tree" : "listbox",
+ 					onKeydown: _cache[0] || (_cache[0] = (...args) => _ctx.handleKeydown && _ctx.handleKeydown(...args)),
+ 					onCompositionstart: _cache[1] || (_cache[1] = (...args) => _ctx.handleCompositionStart && _ctx.handleCompositionStart(...args)),
+ 					onCompositionupdate: _cache[2] || (_cache[2] = (...args) => _ctx.handleCompositionUpdate && _ctx.handleCompositionUpdate(...args)),
+@@ -296,9 +299,9 @@ function _sfc_render(_ctx, _cache, $props, $setup, $data, $options) {
+ 					"wrap-class": _ctx.nsSelect.be("dropdown", "wrap"),
+ 					"view-class": _ctx.nsSelect.be("dropdown", "list"),
+ 					class: normalizeClass([_ctx.nsSelect.is("empty", _ctx.filteredOptionsCount === 0)]),
+-					role: "listbox",
+-					"aria-label": _ctx.ariaLabel,
+-					"aria-orientation": "vertical",
++					role: _ctx.treeSelectAria ? "none" : "listbox",
++					"aria-label": _ctx.treeSelectAria ? void 0 : _ctx.ariaLabel,
++					"aria-orientation": _ctx.treeSelectAria ? void 0 : "vertical",
+ 					onScroll: _ctx.popupScroll,
+ 					onEndReached: _ctx.endReached
+ 				}, {
+diff --git a/es/components/select/src/token.d.ts b/es/components/select/src/token.d.ts
+index f2faf6e..af1e345 100644
+--- a/es/components/select/src/token.d.ts
++++ b/es/components/select/src/token.d.ts
+@@ -4,5 +4,6 @@ import { InjectionKey } from "vue";
+ //#region ../../packages/components/select/src/token.d.ts
+ declare const selectGroupKey: InjectionKey<SelectGroupContext>;
+ declare const selectKey: InjectionKey<SelectContext>;
++declare const treeSelectAriaKey: InjectionKey<{ ownerUid: number; treeId: string; readonly label: string; isSelected: (value: unknown) => boolean }>;
+ //#endregion
+-export { selectGroupKey, selectKey };
+\ No newline at end of file
++export { selectGroupKey, selectKey, treeSelectAriaKey };
+\ No newline at end of file
+diff --git a/es/components/select/src/token.mjs b/es/components/select/src/token.mjs
+index d870d97..cf1a63c 100644
+--- a/es/components/select/src/token.mjs
++++ b/es/components/select/src/token.mjs
+@@ -1,7 +1,8 @@
+ //#region ../../packages/components/select/src/token.ts
+ const selectGroupKey = Symbol("ElSelectGroup");
+ const selectKey = Symbol("ElSelect");
++const treeSelectAriaKey = Symbol("ElTreeSelectAria");
+ //#endregion
+-export { selectGroupKey, selectKey };
++export { selectGroupKey, selectKey, treeSelectAriaKey };
+ 
+ //# sourceMappingURL=token.mjs.map
+\ No newline at end of file
+diff --git a/es/components/tooltip/src/tooltip.vue_vue_type_script_setup_true_lang.mjs b/es/components/tooltip/src/tooltip.vue_vue_type_script_setup_true_lang.mjs
+index 163e6cb..15fc8fd 100644
+--- a/es/components/tooltip/src/tooltip.vue_vue_type_script_setup_true_lang.mjs
++++ b/es/components/tooltip/src/tooltip.vue_vue_type_script_setup_true_lang.mjs
+@@ -9,7 +9,8 @@ import { tooltipEmits, useTooltipModelToggle, useTooltipProps } from "./tooltip.
+ import { TOOLTIP_INJECTION_KEY } from "./constants.mjs";
+ import trigger_default from "./trigger2.mjs";
+ import content_default from "./content2.mjs";
+-import { computed, createBlock, createCommentVNode, createElementBlock, createVNode, defineComponent, onBeforeUnmount, onDeactivated, openBlock, provide, readonly, ref, renderSlot, toDisplayString, toRef, unref, watch, withCtx } from "vue";
++import { treeSelectAriaKey } from "../../select/src/token.mjs";
++import { computed, createBlock, createCommentVNode, createElementBlock, createVNode, defineComponent, inject, onBeforeUnmount, onDeactivated, openBlock, provide, readonly, ref, renderSlot, toDisplayString, toRef, unref, watch, withCtx } from "vue";
+ //#region ../../packages/components/tooltip/src/tooltip.vue?vue&type=script&setup=true&lang.ts
+ const _hoisted_1 = ["innerHTML"];
+ const _hoisted_2 = { key: 1 };
+@@ -23,7 +24,8 @@ var tooltip_vue_vue_type_script_setup_true_lang_default = /*@__PURE__*/ defineCo
+ 		const emit = __emit;
+ 		usePopperContainer();
+ 		const ns = useNamespace("tooltip");
+-		const id = useId();
++		const treeSelectAria = inject(treeSelectAriaKey, void 0);
++		const id = useId(computed(() => props.id === treeSelectAria?.treeId ? props.id : void 0));
+ 		const popperRef = ref();
+ 		const contentRef = ref();
+ 		const updatePopper = () => {
+diff --git a/es/components/tree-select/src/tree-select-option.mjs b/es/components/tree-select/src/tree-select-option.mjs
+index 4897ca9..8f7b5f8 100644
+--- a/es/components/tree-select/src/tree-select-option.mjs
++++ b/es/components/tree-select/src/tree-select-option.mjs
+@@ -2,6 +2,7 @@ import { ElOption } from "../../select/index.mjs";
+ import { defineComponent, getCurrentInstance, nextTick, watch } from "vue";
+ //#region ../../packages/components/tree-select/src/tree-select-option.ts
+ const component = defineComponent({
++	name: "ElTreeSelectOption",
+ 	extends: ElOption,
+ 	setup(props, ctx) {
+ 		const result = ElOption.setup(props, ctx);
+diff --git a/es/components/tree-select/src/tree-select.vue_vue_type_script_lang.mjs b/es/components/tree-select/src/tree-select.vue_vue_type_script_lang.mjs
+index 57bb61e..cc33127 100644
+--- a/es/components/tree-select/src/tree-select.vue_vue_type_script_lang.mjs
++++ b/es/components/tree-select/src/tree-select.vue_vue_type_script_lang.mjs
+@@ -5,8 +5,11 @@ import { ElTree } from "../../tree/index.mjs";
+ import { useSelect } from "./select.mjs";
+ import { useTree } from "./tree.mjs";
+ import cache_options_default from "./cache-options.mjs";
+-import { pick } from "lodash-unified";
+-import { computed, defineComponent, h, onMounted, reactive, ref } from "vue";
++import { isEqual, pick } from "lodash-unified";
++import { computed, defineComponent, getCurrentInstance, h, onMounted, provide, reactive, ref } from "vue";
++import { treeSelectAriaKey } from "../../select/src/token.mjs";
++import { useId } from "../../../hooks/use-id/index.mjs";
++import { useLocale } from "../../../hooks/use-locale/index.mjs";
+ //#region ../../packages/components/tree-select/src/tree-select.vue?vue&type=script&lang.ts
+ var tree_select_vue_vue_type_script_lang_default = defineComponent({
+ 	name: "ElTreeSelect",
+@@ -31,13 +34,23 @@ var tree_select_vue_vue_type_script_lang_default = defineComponent({
+ 		const select = ref();
+ 		const tree = ref();
+ 		const key = computed(() => props.nodeKey || props.valueKey || "value");
++		const treeId = useId().value;
++		const { t } = useLocale();
++		const treeSelectAria = {
++			ownerUid: getCurrentInstance().uid,
++			treeId,
++			get label() { return props.ariaLabel || props.placeholder || t("el.select.placeholder"); },
++			isSelected: (value) => (Array.isArray(props.modelValue) ? props.modelValue : [props.modelValue]).some((selected) => isEqual(selected, value))
++		};
++		provide(treeSelectAriaKey, treeSelectAria);
+ 		const selectProps = useSelect(props, {
+ 			attrs,
+ 			emit
+ 		}, {
+ 			select,
+ 			tree,
+-			key
++			key,
++			treeSelectAria
+ 		});
+ 		const { cacheOptions, ...treeProps } = useTree(props, {
+ 			attrs: childAttrs,
+@@ -46,7 +59,8 @@ var tree_select_vue_vue_type_script_lang_default = defineComponent({
+ 		}, {
+ 			select,
+ 			tree,
+-			key
++			key,
++			treeSelectAria
+ 		});
+ 		const methods = reactive({});
+ 		expose(methods);
+diff --git a/es/components/tree-select/src/tree.mjs b/es/components/tree-select/src/tree.mjs
+index 64bdcec..96747ec 100644
+--- a/es/components/tree-select/src/tree.mjs
++++ b/es/components/tree-select/src/tree.mjs
+@@ -7,7 +7,7 @@ import { isValidArray, isValidValue, toValidArray, treeEach, treeFind } from "./
+ import { isEqual, isNil, pick } from "lodash-unified";
+ import { computed, nextTick, toRefs, watch } from "vue";
+ //#region ../../packages/components/tree-select/src/tree.ts
+-const useTree = (props, { attrs, slots, emit }, { select, tree, key }) => {
++const useTree = (props, { attrs, slots, emit }, { select, tree, key, treeSelectAria }) => {
+ 	watch([() => props.modelValue, tree], () => {
+ 		if (props.showCheckbox) nextTick(() => {
+ 			const treeInstance = tree.value;
+@@ -62,6 +62,8 @@ const useTree = (props, { attrs, slots, emit }, { select, tree, key }) => {
+ 	return {
+ 		...pick(toRefs(props), Object.keys(ElTree.props)),
+ 		...attrs,
++		id: treeSelectAria.treeId + "-content",
++		role: "none",
+ 		nodeKey: key,
+ 		expandOnClickNode: computed(() => {
+ 			return !props.checkStrictly && props.expandOnClickNode;
+diff --git a/es/components/tree/src/tree-node.mjs b/es/components/tree/src/tree-node.mjs
+index 133927a..6ebdc4f 100644
+--- a/es/components/tree/src/tree-node.mjs
++++ b/es/components/tree/src/tree-node.mjs
+@@ -4,6 +4,8 @@ import { Fragment, createBlock, createCommentVNode, createElementBlock, createEl
+ //#region ../../packages/components/tree/src/tree-node.vue
+ const _hoisted_1 = [
+ 	"aria-expanded",
++	"aria-selected",
++	"aria-label",
+ 	"aria-disabled",
+ 	"aria-checked",
+ 	"draggable",
+@@ -31,8 +33,10 @@ function _sfc_render(_ctx, _cache, $props, $setup, $data, $options) {
+ 		role: "treeitem",
+ 		tabindex: "-1",
+ 		"aria-expanded": _ctx.expanded,
+-		"aria-disabled": _ctx.node.disabled,
+-		"aria-checked": _ctx.node.checked,
++		"aria-selected": _ctx.treeSelectAria ? _ctx.treeSelectAria.isSelected(_ctx.getNodeKey(_ctx.node)) : void 0,
++		"aria-label": _ctx.treeSelectAria ? _ctx.node.label : void 0,
++		"aria-disabled": _ctx.treeSelectAria ? !!_ctx.node.disabled : _ctx.node.disabled,
++		"aria-checked": _ctx.treeSelectAria && !_ctx.showCheckbox ? void 0 : _ctx.node.checked,
+ 		draggable: _ctx.tree.props.draggable,
+ 		"data-key": _ctx.getNodeKey(_ctx.node),
+ 		onClick: _cache[2] || (_cache[2] = withModifiers((...args) => _ctx.handleClick && _ctx.handleClick(...args), ["stop"])),
+diff --git a/es/components/tree/src/tree-node.vue_vue_type_script_lang.mjs b/es/components/tree/src/tree-node.vue_vue_type_script_lang.mjs
+index 336c037..104ede6 100644
+--- a/es/components/tree/src/tree-node.vue_vue_type_script_lang.mjs
++++ b/es/components/tree/src/tree-node.vue_vue_type_script_lang.mjs
+@@ -7,6 +7,7 @@ import { ElCollapseTransition } from "../../collapse-transition/index.mjs";
+ import { getNodeKey, handleCurrentChange } from "./model/util.mjs";
+ import Node from "./model/node.mjs";
+ import { NODE_INSTANCE_INJECTION_KEY, ROOT_TREE_INJECTION_KEY } from "./tokens.mjs";
++import { treeSelectAriaKey } from "../../select/src/token.mjs";
+ import tree_node_content_default from "./tree-node-content.mjs";
+ import { useNodeExpandEventBroadcast } from "./model/useNodeExpandEventBroadcast.mjs";
+ import { dragEventsKey } from "./model/useDragNode.mjs";
+@@ -47,6 +48,8 @@ var tree_node_vue_vue_type_script_lang_default = defineComponent({
+ 		const oldIndeterminate = ref();
+ 		const node$ = ref();
+ 		const dragEvents = inject(dragEventsKey);
++		const inheritedTreeSelectAria = inject(treeSelectAriaKey, void 0);
++		const treeSelectAria = tree.ctx.attrs.id === inheritedTreeSelectAria?.treeId + "-content" ? inheritedTreeSelectAria : void 0;
+ 		const instance = getCurrentInstance();
+ 		provide(NODE_INSTANCE_INJECTION_KEY, instance);
+ 		if (!tree) debugWarn("Tree", "Can not find node's tree.");
+@@ -167,6 +170,7 @@ var tree_node_vue_vue_type_script_lang_default = defineComponent({
+ 			ns,
+ 			node$,
+ 			tree,
++			treeSelectAria,
+ 			expanded,
+ 			childNodeRendered,
+ 			oldChecked,

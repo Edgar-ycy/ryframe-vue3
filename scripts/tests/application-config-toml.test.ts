@@ -8,9 +8,9 @@ import { applicationTomlError, parseApplicationToml } from '../application-confi
 import { defaults, fixture, hash, json } from './application-config-fixture.ts'
 
 function rejected(root: string, source: string, expected: RegExp) {
-  fs.writeFileSync(path.join(root, 'config/app.dev.toml'), source)
+  fs.writeFileSync(path.join(root, 'config/app.toml'), source)
   assert.throws(
-    () => loadApplicationConfig(root, { environment: 'dev' }),
+    () => loadApplicationConfig(root),
     (error) => {
       assert.match((error as Error).message, expected)
       assert.doesNotMatch((error as Error).stack!, /PRIVATE-SENTINEL/u)
@@ -61,32 +61,33 @@ test('合法注释、多行和 Unicode TOML 输入保留原始字节摘要并只
   const { root } = fixture(t)
   const source = [
     '# PRIVATE-SENTINEL 只在注释中，不进入公开投影',
+    'environment = "dev"',
     'api_origin = """',
     'https://EXAMPLE.invalid:443/',
     '"""',
     '[server]',
     'host = "本机 中文 😀" # Unicode 与合法空格',
     'port = 6_000',
+    'proxy_target = "http://localhost:8080"',
     '',
   ].join('\n')
-  fs.writeFileSync(path.join(root, 'config/app.dev.toml'), source)
-  const actual = loadApplicationConfig(root, { environment: 'dev' })
+  fs.writeFileSync(path.join(root, 'config/app.toml'), source)
+  const actual = loadApplicationConfig(root)
   assert.deepEqual(actual.publicConfig, { apiOrigin: 'https://example.invalid' })
   assert.equal(actual.server.host, '本机 中文 😀')
   assert.equal(actual.server.port, 6000)
-  assert.equal(actual.files[1].sha256, hash(Buffer.from(source)))
+  assert.equal(actual.files[0].sha256, hash(Buffer.from(source)))
   assert.doesNotMatch(JSON.stringify(actual), /PRIVATE-SENTINEL/u)
   assert.deepEqual(Object.keys(actual).sort(), ['environment', 'files', 'publicConfig', 'server'])
 })
 
 test('只读取 TOML 应用文件，旧 JSON 不能覆盖、补缺或作为格式回退', (t) => {
   const { root } = fixture(t)
-  const before = loadApplicationConfig(root, { environment: 'dev' })
+  const before = loadApplicationConfig(root)
   fs.writeFileSync(path.join(root, 'config/app.json'), json({ password: 'PRIVATE-SENTINEL' }))
-  fs.writeFileSync(path.join(root, 'config/app.dev.json'), json(defaults))
-  assert.deepEqual(loadApplicationConfig(root, { environment: 'dev' }), before)
-  fs.rmSync(path.join(root, 'config/app.dev.toml'))
-  assert.throws(() => loadApplicationConfig(root, { environment: 'dev' }), /app.dev.toml.*ENOENT/u)
+  assert.deepEqual(loadApplicationConfig(root), before)
+  fs.rmSync(path.join(root, 'config/app.toml'))
+  assert.throws(() => loadApplicationConfig(root), /app\.toml.*ENOENT/u)
   rejected(root, json(defaults), /TOML 语法错误/u)
 })
 

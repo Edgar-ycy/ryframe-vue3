@@ -96,28 +96,34 @@
         >
         <div class="package-summary">
           <div>
-            <span>{{ t('tenantConfigTransfer.sourceTenant') }}</span
-            ><strong>{{ selectedPackage.source_tenant_name }}</strong>
+            <span>{{ t('tenantConfigTransfer.sourceTenant') }}</span><strong>{{
+              selectedPackage.source_tenant_name
+            }}</strong>
           </div>
           <div>
-            <span>{{ t('tenantConfigTransfer.sourceKey') }}</span
-            ><strong>{{ selectedPackage.source_tenant_key }}</strong>
+            <span>{{ t('tenantConfigTransfer.sourceKey') }}</span><strong>{{
+              selectedPackage.source_tenant_key
+            }}</strong>
           </div>
           <div>
-            <span>{{ t('tenantConfigTransfer.schemaVersion') }}</span
-            ><strong>{{ selectedPackage.package_schema_version }}</strong>
+            <span>{{ t('tenantConfigTransfer.schemaVersion') }}</span><strong>{{
+              selectedPackage.package_schema_version
+            }}</strong>
           </div>
           <div>
-            <span>{{ t('tenantConfigTransfer.sourceVersion') }}</span
-            ><strong>{{ selectedPackage.source_app_version }}</strong>
+            <span>{{ t('tenantConfigTransfer.sourceVersion') }}</span><strong>{{
+              selectedPackage.source_app_version
+            }}</strong>
           </div>
           <div class="package-summary__wide">
-            <span>{{ t('tenantConfigTransfer.sha256') }}</span
-            ><code>{{ selectedPackage.sha256 || '—' }}</code>
+            <span>{{ t('tenantConfigTransfer.sha256') }}</span><code>{{
+              selectedPackage.sha256 || '—'
+            }}</code>
           </div>
           <div>
-            <span>{{ t('tenantConfigTransfer.expiresAt') }}</span
-            ><strong>{{ formatOptionalLocalizedDate(selectedPackage.expires_at) }}</strong>
+            <span>{{ t('tenantConfigTransfer.expiresAt') }}</span><strong>{{
+              formatOptionalLocalizedDate(selectedPackage.expires_at)
+            }}</strong>
           </div>
         </div>
         <div

@@ -74,11 +74,10 @@ function fixture(t: TestContext) {
     assert.equal(options?.cwd, root)
     assert.equal(options?.windowsHide, true)
     assert.equal(options?.stdio, 'pipe')
-    assert.equal(options?.env?.APP_ENV, 'test')
     gitPaths.push(options?.env?.PATH)
     assert.ok(
       Object.keys(options?.env ?? {}).every((key) =>
-        /^(?:SystemRoot|WINDIR|TEMP|TMP|APP_ENV|PATH)$/iu.test(key),
+        /^(?:SystemRoot|WINDIR|TEMP|TMP|PATH)$/iu.test(key),
       ),
     )
     const child = Object.assign(new EventEmitter(), {

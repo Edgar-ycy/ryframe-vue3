@@ -12,7 +12,11 @@ const browserEntry = 'scripts/tests/vite-isolation-browser.ts'
 
 test('实际 Vite define、产物与身份元信息隔离旧 VITE/env，APP_ENV 独立于 mode', (t) => {
   const { root, write } = fixture(t)
-  write('config/app.test.toml', { server: { port: 6403 } })
+  write('config/app.toml', {
+    environment: 'test',
+    api_origin: '',
+    server: { host: 'localhost', port: 6403, proxy_target: 'http://localhost:8080' },
+  })
   for (const file of [
     'vite.config.ts',
     'scripts/frontend-tool-config.ts',

@@ -16,8 +16,9 @@
             />
           </div>
           <div class="info-row">
-            <span>{{ t('monitor.server.coreCount') }}</span
-            ><span>{{ info?.cpu_cores ?? '--' }}</span>
+            <span>{{ t('monitor.server.coreCount') }}</span><span>{{
+              info?.cpu_cores ?? '--'
+            }}</span>
           </div>
         </el-card>
       </el-col>
@@ -36,8 +37,7 @@
             />
           </div>
           <div class="info-row">
-            <span>{{ t('monitor.server.usedTotal') }}</span
-            ><span
+            <span>{{ t('monitor.server.usedTotal') }}</span><span
               >{{ (info?.used_memory ?? 0).toFixed(1) }} /
               {{ (info?.total_memory ?? 0).toFixed(1) }} {{ t('monitor.server.gigabytes') }}</span
             >
@@ -53,20 +53,20 @@
           >
           <div class="sys-info">
             <div class="info-row">
-              <span>{{ t('monitor.server.operatingSystem') }}</span
-              ><span>{{ info?.os ?? '--' }}</span>
+              <span>{{ t('monitor.server.operatingSystem') }}</span><span>{{
+                info?.os ?? '--'
+              }}</span>
             </div>
             <div class="info-row">
-              <span>{{ t('monitor.server.hostname') }}</span
-              ><span>{{ info?.hostname ?? '--' }}</span>
+              <span>{{ t('monitor.server.hostname') }}</span><span>{{
+                info?.hostname ?? '--'
+              }}</span>
             </div>
             <div class="info-row">
-              <span>{{ t('monitor.server.processId') }}</span
-              ><span>{{ info?.pid ?? '--' }}</span>
+              <span>{{ t('monitor.server.processId') }}</span><span>{{ info?.pid ?? '--' }}</span>
             </div>
             <div class="info-row">
-              <span>{{ t('monitor.server.uptime') }}</span
-              ><span>{{ uptimeStr }}</span>
+              <span>{{ t('monitor.server.uptime') }}</span><span>{{ uptimeStr }}</span>
             </div>
           </div>
         </el-card>

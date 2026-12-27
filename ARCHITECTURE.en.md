@@ -1,8 +1,20 @@
-[简体中文](ARCHITECTURE.md)
-
 # RyFrame Vue3 Development Guide
 
+[简体中文](ARCHITECTURE.md)
+
 This document describes common ways to add pages, integrate APIs, manage state, register routes, and write tests in RyFrame Vue3.
+
+## Reading Guide
+
+| Goal                                          | Start here                                                  | Continue with                                                                        |
+| --------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Decide where code belongs                     | [Choosing Where Code Belongs](#choosing-where-code-belongs) | [Managing State](#managing-state)                                                    |
+| Add a generated or custom page                | [Adding a Page](#adding-a-page)                             | [Integrating APIs](#integrating-apis), [Sessions and Routing](#sessions-and-routing) |
+| Call backend endpoints or synchronize OpenAPI | [Integrating APIs](#integrating-apis)                       | [Import and State Boundaries](#import-and-state-boundaries)                          |
+| Change queries, sessions, or routes           | [Managing State](#managing-state)                           | [Sessions and Routing](#sessions-and-routing)                                        |
+| Build, test, or troubleshoot CI               | [Build Entry Points](#build-entry-points)                   | [Writing and Running Tests](#writing-and-running-tests)                              |
+
+For a first page, read “Choosing Where Code Belongs → Adding a Page → Integrating APIs → Sessions and Routing.” Build acceptance, recovery receipts, and provenance bindings appear in the second half and belong to framework maintenance.
 
 The session context strictly validates `password_change_required`; restricted sessions cannot carry business authorization. This flag participates in the session scope fingerprint, and its projection is stored by the passive User Store. The route guard directs the user to `/change-password`, and the messaging runtime stops business connections. Login, the initial password change, and password reset reuse the responsive layout provided by `AuthLayout`.
 
@@ -36,7 +48,7 @@ The global entry point loads the official Element Plus dark variables before app
 
 ### Generate an Order Page
 
-This example uses sibling checkouts of the backend and `../ryframe-vue3`. Install frontend dependencies as described in [Install and run](README.en.md#install-and-run). Frontend synchronization is off by default in the backend's `config/tools.toml`. Pass `--sync-frontend` each time to update the contract, types, and page together.
+This example uses sibling checkouts of the backend and `../ryframe-vue3`. Install frontend dependencies as described in [Run locally](README.en.md#run-locally). Frontend synchronization is off by default in the backend's `config/tools.toml`. Pass `--sync-frontend` each time to update the contract, types, and page together.
 
 Run `cargo generate -- new-business order-business --write` from the backend root. Follow the [order model example](https://github.com/Edgar-ycy/ryframe/blob/main/docs/api.en.md#generating-the-order-api) to define and register `Order` in `crates/order-business/src/resources/mod.rs`. Preview the changes with the first command below and review them before running the second.
 
@@ -47,14 +59,14 @@ cargo generate -- resource --package order-business --model Order --sync-fronten
 
 In the frontend, inspect `page.vue` and `registration.ts` under `src/generated/resources/order/`. The registry in `src/features/registry.ts` discovers the page automatically, so you can skip manual route and permission declarations. Run `corepack pnpm check --stage contract` from the frontend root to verify the contract.
 
-For an initialized development database, stop the affected API and Worker processes and check both migration ledgers from the backend root. This example uses the default tenant data target `shared-control` and the development configuration directory `../ryframe-dev-config`.
+For an initialized development database, stop the affected API and Worker processes, then check both migration ledgers from the backend root. This example uses the development target `shared-control`; migration commands read the backend's `config/app.toml`.
 
 ```powershell
-cargo migrate -- --config-dir ../ryframe-dev-config control status
-cargo migrate -- --config-dir ../ryframe-dev-config tenant-data status --target shared-control
+cargo migrate -- control status
+cargo migrate -- tenant-data status --target shared-control
 ```
 
-Review pending migrations, then follow the [backend first-run guide](https://github.com/Edgar-ycy/ryframe/blob/main/README.en.md#first-run-after-downloading) to run `control up`, `control verify`, then `up` and `verify` for tenant data. Start the backend and frontend. The control migration syncs menus and permissions. The tenant data migration updates the business table. Grant the test role the required permissions and sign in again. Open the order page with an account that has the `permissionCode` listed in the registration and verify queries and permitted writes. With an unauthorized account, check that the menu is hidden and the API denies access.
+Review pending migrations, then follow the [backend local-run guide](https://github.com/Edgar-ycy/ryframe/blob/main/README.en.md#run-locally) to run `control up`, `control verify`, then `up` and `verify` for tenant data. Start the backend and frontend. The control migration syncs menus and permissions. The tenant data migration updates the business table. Grant the test role the required permissions and sign in again. Open the order page with an account that has the `permissionCode` listed in the registration and verify queries and permitted writes. With an unauthorized account, check that the menu is hidden and the API denies access.
 
 To add an optional remark, append `pub remark: Option<String>,` to the model. Repeat the resource generation and migration steps, then save and reopen a record to verify the new field. Preserve previous migrations and read [Evolving Model Structure](https://github.com/Edgar-ycy/ryframe/blob/main/docs/development.en.md#evolving-model-structure) before removing or renaming a column.
 
@@ -206,13 +218,13 @@ The current [DevEx frontend fast check tool](scripts/devex-fast.ts) uses the sam
 - `tests/browser-business/`: prepares business samples through the formal API on an isolated business crate fixture, then uses platform pages in Chrome to verify cross-database migration, retention, cancellation, and crash recovery. Run `corepack pnpm check --stage browser --real --fixture business --server preview`; runtime bindings, build receipts, and static response audits must be complete. Missing scenarios or retries fail acceptance.
 - `tests/browser-generated/`: independent real acceptance of the evolved generated order page, using `corepack pnpm check --stage browser --real --fixture core --server dev --generated`. Its dedicated configuration reuses the real base's already parsed environment and overrides only the test directory. It rejects restore bindings and credential endpoints, reuses core identity, budget, network, and cleanup constraints, and contributes neither to the four-scenario migration receipt nor to recovery proof.
 
-Public application configuration is read from optional `app.toml` and required `app.<APP_ENV>.toml` and projected centrally by `scripts/application-config.ts`; Vite, the client, and build provenance share that source of truth. `envDir:false` and `envPrefix:[]` prevent automatic loading and exposure of old project environment values while retaining Vite's built-in `DEV` and `MODE`. `APP_ENV` independently selects dev/test/prod files; mode does not change the selection. Validation covers ordinary files, ancestor reparse points, strict UTF-8, fields, and drift during reads. TOML is parsed with `smol-toml` 1.9.1, explicitly rejecting unsafe keys, retaining large integers as BigInt, and limiting inline depth to 32. Existing field types reject special numbers, dates/times, and arrays; errors expose only safe positive integer line/column positions. Tool directory selection comes from `config/tools.json` and the higher-priority ignored `.local-tests/frontend-tools.json`, accepting `application_config_dir`, `api_contract`, `real_browser`, and `browser_smoke`. Public configuration remains separate from private test-control inputs.
+Public application configuration is read from the single `config/app.toml` and projected centrally by `scripts/application-config.ts`; Vite, the client, and build provenance share that source of truth. `envDir:false` and `envPrefix:[]` prevent automatic loading and exposure of old project environment values while retaining Vite's built-in `DEV` and `MODE`. Runtime mode comes from the file's root `environment` field; the frontend no longer reads `APP_ENV` and has no per-environment configuration files. Validation covers ordinary files, ancestor reparse points, strict UTF-8, field types, and drift during reads. TOML is parsed with `smol-toml` 1.9.1, rejecting unsafe keys, retaining large integers, and rejecting types unsupported by a field; errors expose only safe line/column positions. Tool directory selection comes from `config/tools.json` and the higher-priority ignored `.local-tests/frontend-tools.json`, accepting `application_config_dir`, `api_contract`, `real_browser`, and `browser_smoke`. Public configuration remains separate from private test-control inputs.
 
-Runtime reads only typed `__RYFRAME_PUBLIC_CONFIG__={apiOrigin}`. The API prefix still comes from the single generated contract; HTTP and sockets retain their shared address normalization. See [README](README.en.md#runtime-configuration) for configuration structure and examples.
+Runtime reads only typed `__RYFRAME_PUBLIC_CONFIG__={apiOrigin}`. The API prefix still comes from the single generated contract; HTTP and sockets retain their shared address normalization. See [README](README.en.md#configuration) for fields and examples.
 
 Public configuration, tool-directory selection, identity, and JSON parsing implementations imported directly or indirectly by Vite belong to both product and tool source digests; changing acceptance scripts alone still changes only the tool digest. Ordinary release builds with an explicit `--source-commit` also check provenance before and after tasks. After the same-origin check, external recovery builds compare the validated configuration with the captured context again and do not spawn Vite if configuration drifts.
 
-`scripts/build-identity.ts` reads fixed `.local-tests/build/source.json`. The ordinary wrapper atomically writes development; explicit `--source-commit <SHA>` verifies a clean Git HEAD before writing a formal identity. The v3 frontend build receipt context contains only `command/mode/target/toolchain/configuration/identity`. Configuration binds the environment, directory, and ordered paths/digests of actual common, environment, and tool files; identity binds the commit and source file. Provenance, configuration, and identity are checked before and after building, and artifact `build-identity.json` must match. Verification reloads files using the receipt's saved environment and checks complete artifacts, without inheriting the current shell's environment selection or accepting old v2 frontend build receipts. Other runtime receipt versions retain their existing protocols.
+`scripts/build-identity.ts` reads fixed `.local-tests/build/source.json`. The ordinary wrapper writes a development identity; explicit `--source-commit <SHA>` verifies a clean Git HEAD before writing a formal identity. The v3 frontend build receipt context contains only `command/mode/target/toolchain/configuration/identity`. Configuration binds `config/app.toml` together with the ordered paths and digests of tool files; identity binds the commit and source file. Provenance, configuration, and identity are checked before and after building, and artifact `build-identity.json` must match. Verification checks complete artifacts against the bound files, does not inherit the current shell environment, and rejects old v2 frontend build receipts. Other runtime receipt versions retain their existing protocols.
 
 Recovery B0 retains the original frontend source and complete historical build receipt. The test runner separately validates the original backend product identity and the registered exact adapter execution identity. The target plan must carry the same fixed contract, combined patch identifier, length, digest, and complete reconstructed tree. Full, product, and tool domains in the embedded backend build must match its execution source. An old backend build or receipt from the other side cannot replace the registered adapter build.
 

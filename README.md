@@ -4,6 +4,8 @@
 
 RyFrame Vue 3 是与 RyFrame Rust 后端配套的管理端，使用 TypeScript、Vue 3、Vite、Element Plus、Pinia 和 TanStack Query。
 
+按目标阅读：首次运行看[直接运行](#直接运行)，连接后端看[配置](#配置)，检查与发布看[检查与构建](#检查与构建)，遇到问题看[常见问题](#常见问题)。代码组织和扩展方式见[架构与开发指南](ARCHITECTURE.md)。
+
 ## 直接运行
 
 ### 1. 准备前端环境
@@ -73,40 +75,18 @@ corepack pnpm check
 corepack pnpm build
 ```
 
-构建结果位于 `dist/`。`corepack pnpm build --plan` 只显示构建计划，不执行类型检查或打包。
-
-## 跨平台打包
-
-前端产物是静态文件，但依赖带有平台原生模块，因此应在目标操作系统或对应 CI runner 上安装依赖并构建；不要把 Windows 的 `node_modules` 复制到 Linux 或 macOS 使用。
-
-Windows（PowerShell）：
-
-```powershell
-corepack pnpm install --frozen-lockfile
-corepack pnpm build
-Compress-Archive -Force -Path dist -DestinationPath dist-frontend-windows.zip
-```
-
-macOS / Linux：
-
-```bash
-corepack pnpm install --frozen-lockfile
-corepack pnpm build
-tar -C dist -czf ../dist-frontend.tar.gz .
-```
-
-发布包只包含 `dist/` 中的静态文件。`node_modules/`、`.local-tests/`、开发日志和本地工具收据不进入发布包。
+构建结果位于 `dist/`，这是可直接部署到任意操作系统 Web 服务器的静态产物。`corepack pnpm build --plan` 只显示构建计划，不执行类型检查或构建。只有需要重新安装依赖并构建时才应在目标系统或匹配的 CI runner 上执行；不要跨操作系统复制 `node_modules`。
 
 ## 目录
 
-| 路径 | 作用 |
-| --- | --- |
-| `src/` | Vue 3 页面、组件、路由、状态和 API 客户端 |
-| `config/app.toml` | 唯一公开应用配置 |
-| `public/` | 原样复制的静态资源 |
-| `scripts/` | 类型检查、构建、OpenAPI 生成和验收脚本 |
-| `tests/` | 单元测试、契约测试和浏览器验收 |
-| `openapi/` | 后端 OpenAPI 快照及生成来源 |
+| 路径              | 作用                                      |
+| ----------------- | ----------------------------------------- |
+| `src/`            | Vue 3 页面、组件、路由、状态和 API 客户端 |
+| `config/app.toml` | 唯一公开应用配置                          |
+| `public/`         | 原样复制的静态资源                        |
+| `scripts/`        | 类型检查、构建、OpenAPI 生成和验收脚本    |
+| `tests/`          | 单元测试、契约测试和浏览器验收            |
+| `openapi/`        | 后端 OpenAPI 快照及生成来源               |
 
 ## 常见问题
 

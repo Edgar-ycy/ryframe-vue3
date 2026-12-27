@@ -4,6 +4,8 @@
 
 The RyFrame Vue 3 client is the companion administration UI for the RyFrame Rust backend. It uses TypeScript, Vue 3, Vite, Element Plus, Pinia, and TanStack Query.
 
+Choose by goal: start with [Run locally](#run-locally), connect the backend through [Configuration](#configuration), validate and ship with [Check and build](#check-and-build), or jump to [Troubleshooting](#troubleshooting). For code organization and extension guidance, see [Architecture and Development Guide](ARCHITECTURE.en.md).
+
 ## Run locally
 
 ### 1. Prepare the frontend toolchain
@@ -73,40 +75,18 @@ corepack pnpm check
 corepack pnpm build
 ```
 
-Build output is written to `dist/`. `corepack pnpm build --plan` prints the task plan without type checking or bundling.
-
-## Cross-platform packaging
-
-The production frontend is static, but its dependencies include platform-native modules. Install dependencies and build on the target operating system or matching CI runner; do not copy Windows `node_modules` to Linux or macOS.
-
-Windows (PowerShell):
-
-```powershell
-corepack pnpm install --frozen-lockfile
-corepack pnpm build
-Compress-Archive -Force -Path dist -DestinationPath dist-frontend-windows.zip
-```
-
-macOS / Linux:
-
-```bash
-corepack pnpm install --frozen-lockfile
-corepack pnpm build
-tar -C dist -czf ../dist-frontend.tar.gz .
-```
-
-Publish only the static files in `dist/`. Do not include `node_modules/`, `.local-tests/`, development logs, or local tool receipts.
+Build output is written to `dist/`. It is a static artifact that can be deployed to a web server on any operating system. `corepack pnpm build --plan` prints the task plan without type checking or building. Install dependencies and build again on the target system or a matching CI runner only when dependencies must be reinstalled; do not copy `node_modules` across operating systems.
 
 ## Layout
 
-| Path | Purpose |
-| --- | --- |
-| `src/` | Vue 3 pages, components, routes, state, and API clients |
-| `config/app.toml` | The only public application configuration |
-| `public/` | Static assets copied as-is |
-| `scripts/` | Type checks, builds, OpenAPI generation, and acceptance scripts |
-| `tests/` | Unit, contract, and browser acceptance tests |
-| `openapi/` | Backend OpenAPI snapshots and generated source bindings |
+| Path              | Purpose                                                         |
+| ----------------- | --------------------------------------------------------------- |
+| `src/`            | Vue 3 pages, components, routes, state, and API clients         |
+| `config/app.toml` | The only public application configuration                       |
+| `public/`         | Static assets copied as-is                                      |
+| `scripts/`        | Type checks, builds, OpenAPI generation, and acceptance scripts |
+| `tests/`          | Unit, contract, and browser acceptance tests                    |
+| `openapi/`        | Backend OpenAPI snapshots and generated source bindings         |
 
 ## Troubleshooting
 

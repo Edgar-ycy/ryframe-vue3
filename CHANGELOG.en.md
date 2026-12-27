@@ -2,13 +2,13 @@
 
 # Changelog
 
-## [Unreleased]
+## [v1.0.0]
+
+- Upgraded frontend dependencies to the current compatible versions, including Vue 3.5.48, Element Plus 2.14.10, Vite 8.4.6, Vitest 5.1.2, ESLint 10.17, Stylelint 18.3, and Playwright 1.66, and regenerated the Element Plus 2.14.10 TreeSelect accessibility patch. TypeScript remains 6.0.3 and Sass remains 1.109.0 to stay within the compatibility ranges of `vue-tsc`, `typescript-eslint`, and Vite.
 
 - Fixed rapid retries when a message connection closed immediately after the WebSocket handshake. Only the first valid `hello` frame on each connection resets the retry delay, marks the connection as active, and refreshes the inbox and unread count.
 
 - Fix unread notifications that stayed visible when the export center first opened. After a successful refresh, the drawer marks only displayed jobs as read. Late responses after closing the drawer or switching tenants no longer trigger a confirmation.
-
-## [v1.0.0]
 
 - Align the frontend version and OpenAPI contract with RyFrame 1.0.0.
 

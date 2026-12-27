@@ -4,6 +4,18 @@
 
 本文说明在 RyFrame Vue3 中添加页面、接入 API、管理状态、注册路由和编写测试的常用方式。
 
+## 阅读导航
+
+| 你想完成的事               | 从这里开始                    | 继续阅读                                         |
+| -------------------------- | ----------------------------- | ------------------------------------------------ |
+| 判断代码应该放在哪个目录   | [选择代码位置](#选择代码位置) | [管理状态](#管理状态)                            |
+| 新增标准或手写页面         | [添加页面](#添加页面)         | [接入 API](#接入-api)、[会话与路由](#会话与路由) |
+| 调用后端接口或同步 OpenAPI | [接入 API](#接入-api)         | [导入与状态边界](#导入与状态边界)                |
+| 修改查询、会话或路由行为   | [管理状态](#管理状态)         | [会话与路由](#会话与路由)                        |
+| 构建、测试或排查 CI        | [构建入口](#构建入口)         | [编写与运行测试](#编写与运行测试)                |
+
+第一次开发页面时按“选择代码位置 → 添加页面 → 接入 API → 会话与路由”阅读。构建验收、恢复收据和来源绑定位于文档后半部分，属于框架维护内容。
+
 会话上下文严格校验 `password_change_required`；受限会话不能携带业务授权。该标志参与会话范围指纹，并由被动 User Store 保存投影，路由守卫引导到 `/change-password`，消息运行时停止业务连接。登录、首次改密和密码重置通过 `AuthLayout` 复用响应式布局。
 
 ## 选择代码位置
@@ -36,7 +48,7 @@
 
 ### 生成订单页面
 
-以下示例使用并列检出的后端和 `../ryframe-vue3`，前端已按[安装与运行](README.md#安装与运行)安装依赖。后端的 `config/tools.toml` 默认关闭前端同步。每次生成时加 `--sync-frontend`，即可同时更新契约、类型和页面。
+以下示例使用并列检出的后端和 `../ryframe-vue3`，前端已按[直接运行](README.md#直接运行)安装依赖。后端的 `config/tools.toml` 默认关闭前端同步。每次生成时加 `--sync-frontend`，即可同时更新契约、类型和页面。
 
 从后端根目录执行 `cargo generate -- new-business order-business --write`。按[订单模型示例](https://github.com/Edgar-ycy/ryframe/blob/main/docs/api.md#生成订单接口)在 `crates/order-business/src/resources/mod.rs` 中定义并登记 `Order`。使用下面两条命令预览和写入，先审阅差异再执行第二条。
 
@@ -47,14 +59,14 @@ cargo generate -- resource --package order-business --model Order --sync-fronten
 
 在前端查看 `src/generated/resources/order/` 下的 `page.vue` 和 `registration.ts`。`src/features/registry.ts` 会自动发现页面，无需再手写路由或权限声明。在前端根目录运行 `corepack pnpm check --stage contract` 核验契约。
 
-对已初始化的开发库，先停止相关 API 和 Worker，在后端根目录检查两个迁移账本。本例使用默认租户数据目标 `shared-control` 和开发配置目录 `../ryframe-dev-config`。
+对已初始化的开发库，先停止相关 API 和 Worker，再在后端根目录检查两个迁移账本。本例使用开发目标 `shared-control`，迁移程序固定读取后端的 `config/app.toml`。
 
 ```powershell
-cargo migrate -- --config-dir ../ryframe-dev-config control status
-cargo migrate -- --config-dir ../ryframe-dev-config tenant-data status --target shared-control
+cargo migrate -- control status
+cargo migrate -- tenant-data status --target shared-control
 ```
 
-审阅待执行的迁移后，按[后端首次运行指南](https://github.com/Edgar-ycy/ryframe/blob/main/README.md#下载后首次运行)依次执行 `control up`、`control verify` 和租户数据的 `up`、`verify`，再启动后端和前端。控制库迁移同步菜单和权限，租户数据迁移更新业务表。给测试角色授予所需权限后重新登录，用具备注册文件中 `permissionCode` 所列权限的账号打开订单页面，验证查询和允许的写操作，再用无权账号核对菜单隐藏和接口拒绝。
+审阅待执行的迁移后，按[后端直接运行指南](https://github.com/Edgar-ycy/ryframe/blob/main/README.md#直接运行)依次执行 `control up`、`control verify` 和租户数据的 `up`、`verify`，再启动后端和前端。控制库迁移同步菜单和权限，租户数据迁移更新业务表。给测试角色授予所需权限后重新登录，用具备注册文件中 `permissionCode` 所列权限的账号打开订单页面，验证查询和允许的写操作，再用无权账号核对菜单隐藏和接口拒绝。
 
 要增加可空备注，在模型末尾追加 `pub remark: Option<String>,`，重复上面的资源生成和迁移步骤，检查新字段能否保存和回显。保留历史迁移，涉及删列或重命名时先阅读[模型结构演进](https://github.com/Edgar-ycy/ryframe/blob/main/docs/development.md#模型结构演进)。
 
@@ -206,13 +218,13 @@ Required 独立重算检查范围，复核证据摘要和实际结果。已选�
 - `tests/browser-business/`：在隔离业务 crate 夹具上，通过正式 API 准备业务样本，使用 Chrome 的平台页面验证跨库迁移、保留期、取消和崩溃恢复。运行 `corepack pnpm check --stage browser --real --fixture business --server preview`；运行绑定、构建收据和静态响应审计必须完整，缺少场景或发生重试时验收失败。
 - `tests/browser-generated/`：演进订单生成页面的独立真实验收，使用 `corepack pnpm check --stage browser --real --fixture core --server dev --generated`。专用 config 复用 real base 已解析环境，只覆盖测试目录；拒绝 restore 和凭据端点，复用 core 身份、预算、网络与清理约束，不纳入四场景迁移收据或恢复证明。
 
-公开应用配置由 `scripts/application-config.ts` 统一读取可选的 `app.toml` 与必需的 `app.<APP_ENV>.toml` 并投影，Vite、客户端与构建来源共用该事实。`envDir:false` 与 `envPrefix:[]` 禁止旧项目环境自动读取及暴露，保留 Vite 内置 `DEV`、`MODE`。`APP_ENV` 独立选择 dev/test/prod 文件，mode 不改变该选择；普通文件、祖先重解析点、严格 UTF-8、字段及读取期间漂移均校验。TOML 由 `smol-toml` 1.9.1 解析，显式拒绝 unsafe keys，超大整数保留 BigInt，inline 深度限制为 32；既定字段类型拒绝特殊数值、日期时间和数组，错误只取安全正整数行列。工具目录选择来自 `config/tools.json` 与优先级更高的忽略文件 `.local-tests/frontend-tools.json`，允许 `application_config_dir`、`api_contract`、`real_browser` 与 `browser_smoke`；公开配置与私有测试控制输入分开。
+公开应用配置由 `scripts/application-config.ts` 统一读取唯一的 `config/app.toml`，Vite、客户端与构建来源共用该事实。`envDir:false` 与 `envPrefix:[]` 禁止旧项目环境自动读取及暴露，仅保留 Vite 内置的 `DEV`、`MODE`；运行模式来自配置文件根字段 `environment`，不再读取 `APP_ENV`，也不存在按环境拆分的多份文件。读取时校验普通文件、祖先重解析点、严格 UTF-8、字段类型和读取期间漂移。TOML 由 `smol-toml` 1.9.1 解析，拒绝 unsafe keys，保留超大整数并拒绝既定字段不支持的类型，错误只显示安全的行列位置。工具目录选择来自 `config/tools.json` 与优先级更高的忽略文件 `.local-tests/frontend-tools.json`，允许 `application_config_dir`、`api_contract`、`real_browser` 与 `browser_smoke`；公开配置与私有测试控制输入保持分离。
 
-运行时只读取强类型 `__RYFRAME_PUBLIC_CONFIG__={apiOrigin}`，API 前缀继续由唯一生成契约提供，HTTP 与 socket 共用原有地址规范化逻辑。配置结构及操作示例见 [README](README.md#运行配置)。
+运行时只读取强类型 `__RYFRAME_PUBLIC_CONFIG__={apiOrigin}`，API 前缀继续由唯一生成契约提供，HTTP 与 socket 共用原有地址规范化逻辑。配置字段与示例见 [README](README.md#配置)。
 
 Vite 直接或间接导入的公开配置、工具配置选择、身份及 JSON 解析实现同时计入产品与工具来源摘要；只修改验收脚本仍只改变工具摘要。显式 `--source-commit` 的普通发布构建也执行任务前后来源核对。外部恢复构建在同源检查后将已验证配置与采集上下文再次比较，配置漂移时不派生 Vite。
 
-构建身份由 `scripts/build-identity.ts` 读取固定 `.local-tests/build/source.json`；普通 wrapper 原子写 development，显式 `--source-commit <SHA>` 核对干净 Git HEAD 后写正式值。v3 前端构建收据的上下文只含 `command/mode/target/toolchain/configuration/identity`；配置绑定环境、目录及实际公共/环境/工具文件的有序路径和摘要，身份绑定提交与来源文件。构建前后核对来源、配置与身份，产物 `build-identity.json` 必须匹配。核验按收据保存的环境重读文件并核对完整产物，不继承当前 shell 的环境选择，也不接受旧 v2 前端构建收据。其他运行收据版本保持其既有协议。
+构建身份由 `scripts/build-identity.ts` 读取固定 `.local-tests/build/source.json`；普通包装入口写入 development，显式 `--source-commit <SHA>` 核对干净 Git HEAD 后写入正式值。v3 前端构建收据的上下文只含 `command/mode/target/toolchain/configuration/identity`；配置绑定 `config/app.toml`、工具文件的有序路径和摘要，身份绑定提交与来源文件。构建前后核对来源、配置与身份，产物 `build-identity.json` 必须匹配。核验按收据绑定的文件核对完整产物，不继承当前 shell 环境，也不接受旧 v2 前端构建收据；其他运行收据版本保持既有协议。
 
 恢复 B0 继续使用原前端源码和完整旧构建收据。测试 runner 将后端原产品身份与登记的精确适配执行身份分开核对，目标计划必须携带同一固定合同、组合补丁的路径标识、长度、摘要及完整重建树；内嵌后端构建的完整、产品与工具来源域必须与执行源码一致。旧后端构建或另一侧收据不能代替当前适配构建。
 
